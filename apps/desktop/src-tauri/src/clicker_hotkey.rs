@@ -1,0 +1,230 @@
+use kutilities_automation::Automation;
+use serde::Deserialize;
+use std::sync::{Arc, Mutex};
+
+#[derive(Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClickerSettings {
+    key: u32,
+    modifiers: u32,
+    interval_ms: u64,
+    count: u64,
+    button: String,
+}
+impl ClickerSettings {
+    fn validate(&self) -> Result<(), String> {
+        if !((112..=122).contains(&self.key) && self.key != 119
+            || ((48..=57).contains(&self.key) || (65..=90).contains(&self.key))
+                && self.modifiers != 0)
+            || self.modifiers & !7 != 0
+            || !(1..=60_000).contains(&self.interval_ms)
+            || !(1..=10_000).contains(&self.count)
+            || !["left", "right"].contains(&self.button.as_str())
+        {
+            return Err("ค่าปุ่มลัดหรือการคลิกไม่ถูกต้อง".into());
+        }
+        Ok(())
+    }
+}
+#[derive(Default)]
+pub struct ClickerHotkey {
+    #[cfg(windows)]
+    thread: Mutex<Option<(u32, u32, u32, std::thread::JoinHandle<()>)>>,
+    #[cfg(windows)]
+    settings: Arc<Mutex<Option<ClickerSettings>>>,
+}
+#[cfg(windows)]
+fn register_listener<F: FnMut() + Send + 'static>(
+    key: u32,
+    modifiers: u32,
+    mut on_hotkey: F,
+) -> Result<(u32, std::thread::JoinHandle<()>), String> {
+    use windows_sys::Win32::{
+        System::Threading::GetCurrentThreadId,
+        UI::{
+            Input::KeyboardAndMouse::{RegisterHotKey, UnregisterHotKey, MOD_NOREPEAT},
+            WindowsAndMessaging::{GetMessageW, MSG, WM_HOTKEY},
+        },
+    };
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    let handle = std::thread::spawn(move || unsafe {
+        if RegisterHotKey(std::ptr::null_mut(), 2, modifiers | MOD_NOREPEAT, key) == 0 {
+            let _ = tx.send(Err(
+                "ปุ่มลัดนี้ถูกใช้งานอยู่ หรือ Windows ไม่อนุญาต กรุณาเลือกปุ่มอื่น".to_string()
+            ));
+            return;
+        }
+        if tx.send(Ok(GetCurrentThreadId())).is_err() {
+            UnregisterHotKey(std::ptr::null_mut(), 2);
+            return;
+        }
+        let mut message = MSG::default();
+        while GetMessageW(&mut message, std::ptr::null_mut(), 0, 0) > 0 {
+            if message.message == WM_HOTKEY && message.wParam == 2 {
+                on_hotkey();
+            }
+        }
+        UnregisterHotKey(std::ptr::null_mut(), 2);
+    });
+    let id = rx
+        .recv_timeout(std::time::Duration::from_secs(3))
+        .map_err(|e| e.to_string())??;
+    Ok((id, handle))
+}
+#[cfg(windows)]
+#[tauri::command]
+pub fn configure_clicker_hotkey(
+    settings: ClickerSettings,
+    state: tauri::State<'_, ClickerHotkey>,
+    automation: tauri::State<'_, Arc<Automation>>,
+) -> Result<(), String> {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{PostThreadMessageW, WM_QUIT};
+    settings.validate()?;
+    let mut current = state.thread.lock().map_err(|e| e.to_string())?;
+    if current
+        .as_ref()
+        .is_some_and(|(_, key, mods, _)| *key == settings.key && *mods == settings.modifiers)
+    {
+        *state.settings.lock().map_err(|e| e.to_string())? = Some(settings);
+        return Ok(());
+    }
+    let shared = Arc::clone(&state.settings);
+    let automation = Arc::clone(&automation);
+    let key = settings.key;
+    let modifiers = settings.modifiers;
+    let (id, handle) = register_listener(key, modifiers, move || {
+        let settings = shared.lock().ok().and_then(|v| v.clone());
+        if let Some(settings) = settings {
+            match automation.status().mode {
+                "clicking" => automation.stop(),
+                "idle" => {
+                    if let Err(error) = automation.start_clicker_with_delay(
+                        settings.interval_ms,
+                        settings.count,
+                        &settings.button,
+                        std::time::Duration::ZERO,
+                    ) {
+                        automation.set_error(Some(error));
+                    }
+                }
+                _ => automation.set_error(Some("กรุณาหยุด Macro ก่อนใช้ Auto Clicker".into())),
+            }
+        }
+    })?;
+    if let Some((old, _, _, _)) = current.as_ref() {
+        if unsafe { PostThreadMessageW(*old, WM_QUIT, 0, 0) } == 0 {
+            unsafe {
+                PostThreadMessageW(id, WM_QUIT, 0, 0);
+            }
+            let _ = handle.join();
+            return Err("ไม่สามารถปิดปุ่มลัดเดิมได้".into());
+        }
+    }
+    if let Some((_, _, _, old_handle)) = current.take() {
+        old_handle
+            .join()
+            .map_err(|_| "ปิดปุ่มลัดเดิมไม่สำเร็จ".to_string())?;
+    }
+    *state.settings.lock().map_err(|e| e.to_string())? = Some(settings);
+    *current = Some((id, key, modifiers, handle));
+    Ok(())
+}
+impl ClickerHotkey {
+    pub fn disable(&self) -> Result<(), String> {
+        #[cfg(windows)]
+        {
+            use windows_sys::Win32::UI::WindowsAndMessaging::{PostThreadMessageW, WM_QUIT};
+            let mut current = self.thread.lock().map_err(|e| e.to_string())?;
+            if let Some((id, _, _, _)) = current.as_ref() {
+                if unsafe { PostThreadMessageW(*id, WM_QUIT, 0, 0) } == 0 {
+                    return Err("ไม่สามารถปิดปุ่มลัดได้".into());
+                }
+                *self.settings.lock().map_err(|e| e.to_string())? = None;
+                let (_, _, _, handle) = current.take().unwrap();
+                handle.join().map_err(|_| "ปิดปุ่มลัดไม่สำเร็จ".to_string())?;
+            }
+        }
+        Ok(())
+    }
+}
+#[tauri::command]
+pub fn disable_clicker_hotkey(state: tauri::State<'_, ClickerHotkey>) -> Result<(), String> {
+    state.disable()
+}
+#[cfg(not(windows))]
+#[tauri::command]
+pub fn configure_clicker_hotkey(
+    settings: ClickerSettings,
+    _state: tauri::State<'_, ClickerHotkey>,
+    _automation: tauri::State<'_, Arc<Automation>>,
+) -> Result<(), String> {
+    settings.validate()?;
+    Err("Windows only".into())
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn settings() -> ClickerSettings {
+        ClickerSettings {
+            key: 117,
+            modifiers: 0,
+            interval_ms: 500,
+            count: 10,
+            button: "left".into(),
+        }
+    }
+    #[cfg(windows)]
+    #[test]
+    fn windows_hotkey_listener_dispatches_and_releases() {
+        if std::env::var_os("KUTILITIES_TEST_GLOBAL_HOTKEY").is_none() {
+            return;
+        }
+        use windows_sys::Win32::UI::WindowsAndMessaging::{PostThreadMessageW, WM_HOTKEY, WM_QUIT};
+        let (tx, rx) = std::sync::mpsc::channel();
+        // F23 with Ctrl+Alt+Shift is unlikely to interfere with an actual shortcut.
+        let (id, handle) = register_listener(0x86, 7, move || {
+            let _ = tx.send(());
+        })
+        .unwrap();
+        assert_ne!(unsafe { PostThreadMessageW(id, WM_HOTKEY, 2, 0) }, 0);
+        let result = rx.recv_timeout(std::time::Duration::from_secs(2));
+        unsafe {
+            PostThreadMessageW(id, WM_QUIT, 0, 0);
+        }
+        handle.join().unwrap();
+        assert!(result.is_ok());
+    }
+    #[cfg(windows)]
+    #[test]
+    fn disabling_hotkey_releases_it_before_returning() {
+        if std::env::var_os("KUTILITIES_TEST_GLOBAL_HOTKEY").is_none() {
+            return;
+        }
+        use windows_sys::Win32::UI::WindowsAndMessaging::{PostThreadMessageW, WM_QUIT};
+        let state = ClickerHotkey::default();
+        let (id, handle) = register_listener(0x87, 7, || {}).unwrap();
+        *state.thread.lock().unwrap() = Some((id, 0x87, 7, handle));
+        state.disable().unwrap();
+        let (id, handle) = register_listener(0x87, 7, || {}).unwrap();
+        assert_ne!(unsafe { PostThreadMessageW(id, WM_QUIT, 0, 0) }, 0);
+        handle.join().unwrap();
+    }
+    #[test]
+    fn validates_shortcuts_and_click_settings() {
+        let mut s = settings();
+        assert!(s.validate().is_ok());
+        s.key = 119;
+        assert!(s.validate().is_err());
+        s.key = 65;
+        assert!(s.validate().is_err());
+        s.modifiers = 2;
+        assert!(s.validate().is_ok());
+        s.interval_ms = 1;
+        assert!(s.validate().is_ok());
+        s.interval_ms = 0;
+        assert!(s.validate().is_err());
+        s.interval_ms = 1;
+        s.count = 0;
+        assert!(s.validate().is_err());
+    }
+}

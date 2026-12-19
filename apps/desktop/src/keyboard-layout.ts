@@ -1,0 +1,27 @@
+export type PhysicalKey={id:string;label:string;code:number;x:number;y:number;width:number;height:number};
+const keys:PhysicalKey[]=[];
+function add(id:string,label:string,code:number,x:number,y:number,width=1,height=1){keys.push({id,label,code,x,y,width,height});}
+add("escape","Esc",27,0,0);
+for(let i=0;i<12;i++)add(`f${i+1}`,`F${i+1}`,112+i,2+i+Math.floor(i/4)*0.5,0);
+add("print","PrtSc",44,15.5,0);add("scroll","Scroll",145,16.5,0);add("pause","Pause",19,17.5,0);
+add("grave","`",192,0,1.5);
+"1234567890".split("").forEach((c,i)=>add(`digit-${c}`,c,c.charCodeAt(0),i+1,1.5));
+add("minus","-",189,11,1.5);add("equals","=",187,12,1.5);add("backspace","Backspace",8,13,1.5,2);
+add("tab","Tab",9,0,2.5,1.5);
+"QWERTYUIOP".split("").forEach((c,i)=>add(`key-${c}`,c,c.charCodeAt(0),1.5+i,2.5));
+add("bracket-left","[",219,11.5,2.5);add("bracket-right","]",221,12.5,2.5);add("backslash","\\",220,13.5,2.5,1.5);
+add("caps","Caps",20,0,3.5,1.75);
+"ASDFGHJKL".split("").forEach((c,i)=>add(`key-${c}`,c,c.charCodeAt(0),1.75+i,3.5));
+add("semicolon",";",186,10.75,3.5);add("quote","'",222,11.75,3.5);add("enter","Enter",13,12.75,3.5,2.25);
+add("shift-left","Shift",160,0,4.5,2.25);
+"ZXCVBNM".split("").forEach((c,i)=>add(`key-${c}`,c,c.charCodeAt(0),2.25+i,4.5));
+add("comma",",",188,9.25,4.5);add("period",".",190,10.25,4.5);add("slash","/",191,11.25,4.5);add("shift-right","Shift",161,12.25,4.5,2.75);
+add("ctrl-left","Ctrl",162,0,5.5,1.25);add("win-left","Win",91,1.25,5.5,1.25);add("alt-left","Alt",164,2.5,5.5,1.25);add("space","Space",32,3.75,5.5,6.25);
+add("alt-right","Alt",165,10,5.5,1.25);add("win-right","Win",92,11.25,5.5,1.25);add("menu","Menu",93,12.5,5.5,1.25);add("ctrl-right","Ctrl",163,13.75,5.5,1.25);
+[["insert","Ins",45,15.5,1.5],["home","Home",36,16.5,1.5],["pageup","PgUp",33,17.5,1.5],["delete","Del",46,15.5,2.5],["end","End",35,16.5,2.5],["pagedown","PgDn",34,17.5,2.5],["up","↑",38,16.5,4.5],["left","←",37,15.5,5.5],["down","↓",40,16.5,5.5],["right","→",39,17.5,5.5]].forEach(([id,label,code,x,y])=>add(id as string,label as string,code as number,x as number,y as number));
+add("num-lock","Num",144,19,1.5);add("num-divide","/",111,20,1.5);add("num-multiply","×",106,21,1.5);add("num-subtract","−",109,22,1.5);
+[["num7","7",103,19,2.5],["num8","8",104,20,2.5],["num9","9",105,21,2.5],["num4","4",100,19,3.5],["num5","5",101,20,3.5],["num6","6",102,21,3.5],["num1","1",97,19,4.5],["num2","2",98,20,4.5],["num3","3",99,21,4.5]].forEach(([id,label,code,x,y])=>add(id as string,label as string,code as number,x as number,y as number));
+add("num-add","+",107,22,2.5,1,2);add("num-enter","Enter",13,22,4.5,1,2);add("num0","0",96,19,5.5,2);add("num-decimal",".",110,21,5.5);
+export const ansiKeys:readonly PhysicalKey[]=keys;
+export const selectableKeyCodes:number[]=[...new Set(keys.filter(k=>k.code!==119).map(k=>k.code))];
+export const keyboardWidth=23,keyboardHeight=6.5;

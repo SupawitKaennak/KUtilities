@@ -1,0 +1,8 @@
+[package]
+name = "kutilities-network-tools"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+kutilities-core = { path = "../core" }

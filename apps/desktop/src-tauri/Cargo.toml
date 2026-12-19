@@ -1,0 +1,27 @@
+[package]
+name = "kutilities-desktop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+[dependencies]
+tauri = { version = "2", features = [] }
+serde.workspace = true
+serde_json = "1"
+tokio = { version = "1", features = ["time"] }
+kutilities-clipboard = { path = "../../../crates/clipboard" }
+kutilities-launcher = { path = "../../../crates/launcher" }
+kutilities-file-tools = { path = "../../../crates/file-tools" }
+kutilities-system-monitor = { path = "../../../crates/system-monitor" }
+kutilities-core = { path = "../../../crates/core" }
+kutilities-automation = { path = "../../../crates/automation" }
+kutilities-window-manager = { path = "../../../crates/window-manager" }
+kutilities-ocr = { path = "../../../crates/ocr" }
+kutilities-media-converter = { path = "../../../crates/media-converter" }
+kutilities-network-tools = { path = "../../../crates/network-tools" }
+kutilities-ai-assistant = { path = "../../../crates/ai-assistant" }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }

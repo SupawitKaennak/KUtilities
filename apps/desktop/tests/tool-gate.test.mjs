@@ -1,0 +1,14 @@
+import assert from "node:assert/strict";
+import { ToolGate } from "../src/tool-gate.ts";
+const gate=new ToolGate();gate.startSession();const old=gate.current();
+let complete;const running=gate.track(()=>new Promise(resolve=>{complete=resolve}),old);
+await Promise.resolve();assert.equal(typeof complete,"function");assert.equal(gate.begin(),true);assert.equal(gate.begin(),false);
+await assert.rejects(gate.track(async()=>1,old),/ไม่ได้เปิดอยู่/);
+let settled=false;const draining=gate.settle().then(()=>{settled=true});await Promise.resolve();assert.equal(settled,false);
+complete("done");assert.equal(await running,"done");await draining;assert.equal(settled,true);
+gate.end(true);
+await assert.rejects(gate.track(async()=>1,old),/ไม่ได้เปิดอยู่/);
+const fresh=gate.current();assert.notEqual(fresh,old);assert.equal(await gate.track(async()=>42,fresh),42);
+const rejected=gate.track(async()=>{throw new Error("failure")},fresh);await assert.rejects(rejected,/failure/);
+assert.equal(gate.begin(),true);await gate.settle();gate.end();assert.equal(await gate.track(async()=>7,fresh),7);
+console.log("Tool lifecycle gate and stale-session tests passed");

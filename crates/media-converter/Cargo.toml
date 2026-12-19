@@ -1,0 +1,10 @@
+[package]
+name = "kutilities-media-converter"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+kutilities-core = { path = "../core" }
+serde.workspace = true
+rayon = "1"
