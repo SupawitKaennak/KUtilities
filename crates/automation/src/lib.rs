@@ -56,7 +56,7 @@ impl RecordingOptions {
         Ok(())
     }
     fn valid_key(key: u8) -> bool {
-        (7..=254).contains(&key) && ![16, 17, 18, 119].contains(&key)
+        (7..=254).contains(&key) && ![16, 17, 18].contains(&key)
     }
     fn captures(&self, code: u8) -> bool {
         match code {
@@ -110,11 +110,19 @@ fn capture_changes<F: FnMut(i32) -> bool>(
         captured.push(Event { ms, kind });
     }
 }
+#[derive(Serialize)]
+pub struct MousePathPoint {
+    pub x: i32,
+    pub y: i32,
+    pub ms: u64,
+    pub dragging: bool,
+}
 #[derive(Default)]
 pub struct Automation {
     mode: AtomicU8,
     stop: AtomicBool,
     completed: AtomicU64,
+    revision: AtomicU64,
     events: Mutex<Vec<Event>>,
     error: Mutex<Option<String>>,
 }
@@ -122,6 +130,7 @@ pub struct Automation {
 pub struct Status {
     pub mode: &'static str,
     pub completed: u64,
+    pub revision: u64,
     pub events: usize,
     pub error: Option<String>,
 }
@@ -135,6 +144,7 @@ impl Automation {
                 _ => "idle",
             },
             completed: self.completed.load(Ordering::Relaxed),
+            revision: self.revision.load(Ordering::Acquire),
             events: self.events.lock().map(|v| v.len()).unwrap_or(0),
             error: self.error.lock().ok().and_then(|e| e.clone()),
         }
@@ -153,6 +163,26 @@ impl Automation {
             *value = error;
         }
     }
+    pub fn mouse_path(&self) -> Result<Vec<MousePathPoint>, String> {
+        let events = self.events.lock().map_err(|e| e.to_string())?;
+        let mut held = [false; 5];
+        let mut points = Vec::new();
+        for event in events.iter() {
+            match event.kind {
+                EventKind::Move(x, y) => points.push(MousePathPoint {
+                    x,
+                    y,
+                    ms: event.ms,
+                    dragging: held.iter().any(|&down| down),
+                }),
+                EventKind::Mouse(button, down) if (button as usize) < held.len() => {
+                    held[button as usize] = down
+                }
+                _ => {}
+            }
+        }
+        Ok(points)
+    }
     pub fn contains_any_key(&self, keys: &[u8]) -> Result<bool, String> {
         let events = self.events.lock().map_err(|e| e.to_string())?;
         Ok(events
@@ -163,7 +193,7 @@ impl Automation {
         self.stop.store(true, Ordering::Release)
     }
     fn stopped(&self) -> bool {
-        self.stop.load(Ordering::Acquire) || emergency_key()
+        self.stop.load(Ordering::Acquire)
     }
     fn wait(&self, duration: Duration) -> bool {
         let until = Instant::now() + duration;
@@ -242,6 +272,7 @@ impl Automation {
         options.validate()?;
         self.acquire(2)?;
         self.events.lock().map_err(|e| e.to_string())?.clear();
+        self.revision.fetch_add(1, Ordering::Release);
         let state = Arc::clone(self);
         std::thread::spawn(move || {
             if state.wait(Duration::from_secs(2)) {
@@ -287,6 +318,7 @@ impl Automation {
                 }
                 if let Ok(mut events) = state.events.lock() {
                     *events = captured;
+                    state.revision.fetch_add(1, Ordering::Release);
                 }
             }
             state.mode.store(0, Ordering::Release);
@@ -398,13 +430,14 @@ impl Automation {
             || entries.iter().any(|e| {
                 e.ms > 300_000
                     || matches!(e.kind,EventKind::Mouse(b,_) if b!=1 && b!=2 && b!=4)
-                    || matches!(e.kind, EventKind::Key(0 | 119, _))
+                    || matches!(e.kind, EventKind::Key(0, _))
             })
             || entries.windows(2).any(|pair| pair[0].ms > pair[1].ms)
         {
             return Err("Invalid macro data".into());
         }
         *self.events.lock().map_err(|e| e.to_string())? = entries;
+        self.revision.fetch_add(1, Ordering::Release);
         Ok(())
     }
     pub fn clear(&self) -> Result<(), String> {
@@ -412,6 +445,7 @@ impl Automation {
             return Err("Stop automation first".into());
         }
         self.events.lock().map_err(|e| e.to_string())?.clear();
+        self.revision.fetch_add(1, Ordering::Release);
         Ok(())
     }
 }
@@ -445,10 +479,6 @@ impl Drop for TimerResolution {
             }
         }
     }
-}
-#[cfg(windows)]
-fn emergency_key() -> bool {
-    pressed(119)
 }
 #[cfg(windows)]
 fn pressed(code: i32) -> bool {
@@ -523,10 +553,6 @@ fn click(right: bool) -> Result<(), String> {
     }
 }
 #[cfg(not(windows))]
-fn emergency_key() -> bool {
-    false
-}
-#[cfg(not(windows))]
 fn pressed(_: i32) -> bool {
     false
 }
@@ -579,11 +605,60 @@ mod tests {
         assert!(matches!(events[5].kind, EventKind::Key(65, false)));
         let mut invalid = options.clone();
         invalid.keys.push(119);
+        assert!(invalid.validate().is_ok());
+        invalid.keys.push(16);
         assert!(invalid.validate().is_err());
         invalid.keys.clear();
         invalid.mouse_left = false;
         invalid.mouse_middle = false;
         assert!(invalid.validate().is_err());
+    }
+    #[test]
+    fn mouse_path_reports_drag_state_and_changes_revision_on_load_and_clear() {
+        let file =
+            std::env::temp_dir().join(format!("kutilities-path-{}.json", std::process::id()));
+        std::fs::write(&file,br#"[{"ms":0,"kind":{"Move":[-100,25]}},{"ms":10,"kind":{"Mouse":[1,true]}},{"ms":20,"kind":{"Move":[20,45]}},{"ms":30,"kind":{"Mouse":[1,false]}},{"ms":40,"kind":{"Move":[30,-5]}}]"#).unwrap();
+        let state = Automation::default();
+        let before = state.status().revision;
+        state.load(file.to_str().unwrap()).unwrap();
+        assert!(state.status().revision > before);
+        let points = state.mouse_path().unwrap();
+        assert_eq!(points.len(), 3);
+        assert_eq!(
+            (points[0].x, points[0].y, points[0].ms, points[0].dragging),
+            (-100, 25, 0, false)
+        );
+        assert_eq!(
+            (points[1].x, points[1].y, points[1].dragging),
+            (20, 45, true)
+        );
+        assert_eq!(
+            (points[2].x, points[2].y, points[2].dragging),
+            (30, -5, false)
+        );
+        let revision = state.status().revision;
+        state.clear().unwrap();
+        assert!(state.status().revision > revision);
+        assert!(state.mouse_path().unwrap().is_empty());
+        std::fs::remove_file(file).unwrap();
+    }
+    #[test]
+    fn f8_is_a_regular_recordable_key() {
+        let options = RecordingOptions {
+            keys: vec![119],
+            mouse_left: false,
+            mouse_right: false,
+            mouse_middle: false,
+            mouse_move: false,
+        };
+        assert!(options.validate().is_ok());
+        let mut keys = [false; 256];
+        let mut events = Vec::new();
+        capture_changes(&options, &mut keys, |code| code == 119, 10, &mut events);
+        capture_changes(&options, &mut keys, |_| false, 20, &mut events);
+        assert_eq!(events.len(), 2);
+        assert!(matches!(events[0].kind, EventKind::Key(119, true)));
+        assert!(matches!(events[1].kind, EventKind::Key(119, false)));
     }
     #[test]
     fn recorder_orders_simultaneous_modifier_chords() {
@@ -642,6 +717,13 @@ mod tests {
         std::fs::write(
             &path,
             br#"[{"ms":0,"kind":{"Mouse":[4,true]}},{"ms":10,"kind":{"Mouse":[4,false]}}]"#,
+        )
+        .unwrap();
+        state.load(path.to_str().unwrap()).unwrap();
+        assert_eq!(state.status().events, 2);
+        std::fs::write(
+            &path,
+            br#"[{"ms":0,"kind":{"Key":[119,true]}},{"ms":10,"kind":{"Key":[119,false]}}]"#,
         )
         .unwrap();
         state.load(path.to_str().unwrap()).unwrap();

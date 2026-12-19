@@ -234,6 +234,7 @@ fn main() {
             cancel_disk_scan,
             release_disk_scan,
             utilities::automation_status,
+            utilities::macro_mouse_path,
             utilities::start_clicker,
             clicker_hotkey::configure_clicker_hotkey,
             clicker_hotkey::disable_clicker_hotkey,
@@ -324,7 +325,7 @@ mod lifecycle_tests {
             .unwrap();
             assert_eq!(automation.status().mode, "idle");
             let options = kutilities_automation::RecordingOptions {
-                keys: vec![65],
+                keys: vec![119],
                 mouse_left: false,
                 mouse_right: false,
                 mouse_middle: false,

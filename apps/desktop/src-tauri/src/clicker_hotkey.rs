@@ -13,7 +13,7 @@ pub struct ClickerSettings {
 }
 impl ClickerSettings {
     fn validate(&self) -> Result<(), String> {
-        if !((112..=122).contains(&self.key) && self.key != 119
+        if !((112..=122).contains(&self.key)
             || ((48..=57).contains(&self.key) || (65..=90).contains(&self.key))
                 && self.modifiers != 0)
             || self.modifiers & !7 != 0
@@ -214,7 +214,7 @@ mod tests {
         let mut s = settings();
         assert!(s.validate().is_ok());
         s.key = 119;
-        assert!(s.validate().is_err());
+        assert!(s.validate().is_ok());
         s.key = 65;
         assert!(s.validate().is_err());
         s.modifiers = 2;

@@ -3,30 +3,45 @@ use serde::Deserialize;
 use std::sync::{Arc, Mutex};
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+pub struct Shortcut {
+    pub key: u32,
+    pub modifiers: u32,
+}
+impl Shortcut {
+    fn valid(self) -> bool {
+        self.modifiers & !7 == 0
+            && ((112..=122).contains(&self.key)
+                || (((48..=57).contains(&self.key) || (65..=90).contains(&self.key))
+                    && self.modifiers != 0))
+    }
+}
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 pub struct MacroShortcutKeys {
-    pub record: u32,
-    pub stop: u32,
-    pub play: u32,
+    pub record: Shortcut,
+    pub stop: Shortcut,
+    pub play: Shortcut,
 }
 impl MacroShortcutKeys {
-    fn values(self) -> [u32; 3] {
+    fn values(self) -> [Shortcut; 3] {
         [self.record, self.stop, self.play]
     }
     fn validate(self) -> Result<(), String> {
         let keys = self.values();
-        if keys
-            .iter()
-            .any(|&key| !(112..=122).contains(&key) || key == 119)
+        if keys.iter().any(|key| !key.valid())
             || keys[0] == keys[1]
             || keys[0] == keys[2]
             || keys[1] == keys[2]
         {
-            return Err("เลือกปุ่ม F1–F11 ที่ต่างกัน โดย F8 สงวนไว้หยุดฉุกเฉิน".into());
+            return Err("เลือกปุ่มลัดที่ไม่ซ้ำกัน และใช้ Ctrl, Shift หรือ Alt ร่วมกับตัวอักษรและตัวเลข".into());
         }
         Ok(())
     }
     fn as_bytes(self) -> [u8; 3] {
-        [self.record as u8, self.stop as u8, self.play as u8]
+        [
+            self.record.key as u8,
+            self.stop.key as u8,
+            self.play.key as u8,
+        ]
     }
 }
 #[derive(Clone, Deserialize)]
@@ -109,7 +124,7 @@ impl MacroHotkeys {
 }
 #[cfg(windows)]
 fn start_listener<F: FnMut(usize) + Send + 'static>(
-    keys: [u32; 3],
+    keys: [Shortcut; 3],
     mut callback: F,
 ) -> Result<(u32, std::thread::JoinHandle<()>), String> {
     use windows_sys::Win32::{
@@ -123,13 +138,19 @@ fn start_listener<F: FnMut(usize) + Send + 'static>(
     let handle = std::thread::spawn(move || unsafe {
         let mut registered = 0;
         for (index, key) in keys.iter().enumerate() {
-            if RegisterHotKey(std::ptr::null_mut(), (index + 1) as i32, MOD_NOREPEAT, *key) == 0 {
+            if RegisterHotKey(
+                std::ptr::null_mut(),
+                (index + 1) as i32,
+                MOD_NOREPEAT | key.modifiers,
+                key.key,
+            ) == 0
+            {
                 for id in 1..=registered {
                     UnregisterHotKey(std::ptr::null_mut(), id);
                 }
                 let _ = tx.send(Err(format!(
-                    "ปุ่ม F{} ถูกใช้โดยโปรแกรมอื่น หรือ Windows ไม่อนุญาต",
-                    key - 111
+                    "ปุ่มลัดหมายเลข {} ถูกใช้โดยโปรแกรมอื่น หรือ Windows ไม่อนุญาต",
+                    index + 1
                 )));
                 return;
             }
@@ -255,22 +276,70 @@ mod tests {
     #[test]
     fn validates_keys() {
         let mut keys = MacroShortcutKeys {
-            record: 120,
-            stop: 121,
-            play: 122,
+            record: Shortcut {
+                key: 120,
+                modifiers: 0,
+            },
+            stop: Shortcut {
+                key: 121,
+                modifiers: 0,
+            },
+            play: Shortcut {
+                key: 122,
+                modifiers: 0,
+            },
         };
         assert!(keys.validate().is_ok());
-        keys.play = 121;
+        keys.play = Shortcut {
+            key: 121,
+            modifiers: 0,
+        };
         assert!(keys.validate().is_err());
-        keys.play = 119;
+        keys.play = Shortcut {
+            key: 119,
+            modifiers: 0,
+        };
+        assert!(keys.validate().is_ok());
+        keys.play = Shortcut {
+            key: 123,
+            modifiers: 0,
+        };
+        assert!(keys.validate().is_err());
+        keys.record = Shortcut {
+            key: 65,
+            modifiers: 2,
+        };
+        keys.stop = Shortcut {
+            key: 65,
+            modifiers: 4,
+        };
+        keys.play = Shortcut {
+            key: 66,
+            modifiers: 1,
+        };
+        assert!(keys.validate().is_ok());
+        keys.play.modifiers = 0;
+        assert!(keys.validate().is_err());
+        keys.play.modifiers = 8;
+        assert!(keys.validate().is_err());
+        keys.play = keys.record;
         assert!(keys.validate().is_err());
     }
     #[test]
     fn shortcuts_start_and_stop_recording_and_playback_without_sending_input() {
         let keys = MacroShortcutKeys {
-            record: 120,
-            stop: 121,
-            play: 122,
+            record: Shortcut {
+                key: 120,
+                modifiers: 0,
+            },
+            stop: Shortcut {
+                key: 121,
+                modifiers: 0,
+            },
+            play: Shortcut {
+                key: 122,
+                modifiers: 0,
+            },
         };
         let options = RecordingOptions {
             keys: vec![65, 120, 121, 122],
@@ -319,9 +388,25 @@ mod tests {
         }
         use windows_sys::Win32::UI::WindowsAndMessaging::{PostThreadMessageW, WM_HOTKEY, WM_QUIT};
         let (tx, rx) = std::sync::mpsc::channel();
-        let (id, handle) = start_listener([0x83, 0x84, 0x85], move |index| {
-            let _ = tx.send(index);
-        })
+        let (id, handle) = start_listener(
+            [
+                Shortcut {
+                    key: 0x83,
+                    modifiers: 2,
+                },
+                Shortcut {
+                    key: 0x84,
+                    modifiers: 4,
+                },
+                Shortcut {
+                    key: 0x85,
+                    modifiers: 1,
+                },
+            ],
+            move |index| {
+                let _ = tx.send(index);
+            },
+        )
         .unwrap();
         for index in 1..=3 {
             assert_ne!(unsafe { PostThreadMessageW(id, WM_HOTKEY, index, 0) }, 0);
@@ -333,14 +418,40 @@ mod tests {
         *state.listener.lock().unwrap() = Some(Listener {
             id,
             keys: MacroShortcutKeys {
-                record: 0x83,
-                stop: 0x84,
-                play: 0x85,
+                record: Shortcut {
+                    key: 0x83,
+                    modifiers: 2,
+                },
+                stop: Shortcut {
+                    key: 0x84,
+                    modifiers: 4,
+                },
+                play: Shortcut {
+                    key: 0x85,
+                    modifiers: 1,
+                },
             },
             handle,
         });
         state.disable().unwrap();
-        let (id, handle) = start_listener([0x83, 0x84, 0x85], |_| {}).unwrap();
+        let (id, handle) = start_listener(
+            [
+                Shortcut {
+                    key: 0x83,
+                    modifiers: 2,
+                },
+                Shortcut {
+                    key: 0x84,
+                    modifiers: 4,
+                },
+                Shortcut {
+                    key: 0x85,
+                    modifiers: 1,
+                },
+            ],
+            |_| {},
+        )
+        .unwrap();
         assert_ne!(unsafe { PostThreadMessageW(id, WM_QUIT, 0, 0) }, 0);
         handle.join().unwrap();
         assert_eq!(actions, vec![0, 1, 2]);

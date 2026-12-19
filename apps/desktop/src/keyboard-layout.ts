@@ -23,5 +23,5 @@ add("num-lock","Num",144,19,1.5);add("num-divide","/",111,20,1.5);add("num-multi
 [["num7","7",103,19,2.5],["num8","8",104,20,2.5],["num9","9",105,21,2.5],["num4","4",100,19,3.5],["num5","5",101,20,3.5],["num6","6",102,21,3.5],["num1","1",97,19,4.5],["num2","2",98,20,4.5],["num3","3",99,21,4.5]].forEach(([id,label,code,x,y])=>add(id as string,label as string,code as number,x as number,y as number));
 add("num-add","+",107,22,2.5,1,2);add("num-enter","Enter",13,22,4.5,1,2);add("num0","0",96,19,5.5,2);add("num-decimal",".",110,21,5.5);
 export const ansiKeys:readonly PhysicalKey[]=keys;
-export const selectableKeyCodes:number[]=[...new Set(keys.filter(k=>k.code!==119).map(k=>k.code))];
+export const selectableKeyCodes:number[]=[...new Set(keys.map(k=>k.code))];
 export const keyboardWidth=23,keyboardHeight=6.5;

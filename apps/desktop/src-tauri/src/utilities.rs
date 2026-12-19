@@ -8,6 +8,12 @@ pub fn automation_status(state: State<'_, Arc<Automation>>) -> Status {
     state.status()
 }
 #[tauri::command]
+pub fn macro_mouse_path(
+    state: State<'_, Arc<Automation>>,
+) -> Result<Vec<kutilities_automation::MousePathPoint>, String> {
+    state.mouse_path()
+}
+#[tauri::command]
 pub fn start_clicker(
     interval_ms: u64,
     count: u64,
