@@ -28,8 +28,24 @@ pub fn start_recording(
     state: State<'_, Arc<Automation>>,
     hotkeys: State<'_, MacroHotkeys>,
 ) -> Result<(), String> {
+    // Keyboard input is configured through patterns; recording captures only mouse input.
+    options.keys.clear();
     hotkeys.filter_options(&mut options)?;
     state.start_recording(options)
+}
+#[tauri::command]
+pub fn set_macro_patterns(
+    patterns: Vec<kutilities_automation::KeyPattern>,
+    state: State<'_, Arc<Automation>>,
+    hotkeys: State<'_, MacroHotkeys>,
+) -> Result<(), String> {
+    if let Some(keys) = hotkeys.active_keys()? {
+        let reserved = [keys.record.key as u8, keys.stop.key as u8, keys.play.key as u8];
+        if patterns.iter().any(|pattern| pattern.keys.iter().any(|key| reserved.contains(key))) {
+            return Err("แพตเทิร์นมีปุ่มที่ใช้เป็นปุ่มลัด กรุณาเปลี่ยนหรือปิดปุ่มลัดก่อน".into());
+        }
+    }
+    state.set_key_patterns(&patterns)
 }
 #[tauri::command]
 pub fn play_macro(
@@ -56,7 +72,7 @@ pub fn close_macro_panel(
     state: State<'_, Arc<Automation>>,
     hotkeys: State<'_, MacroHotkeys>,
 ) -> Result<(), String> {
-    hotkeys.disable()?;
+    hotkeys.disable_all()?;
     if ["recording", "playing"].contains(&state.status().mode) {
         state.stop();
     }
@@ -102,14 +118,6 @@ pub async fn ocr_image(path: String, language: String) -> Result<String, String>
     tauri::async_runtime::spawn_blocking(move || kutilities_ocr::recognize(&path, &language))
         .await
         .map_err(|e| e.to_string())?
-}
-#[tauri::command]
-pub async fn convert_media(input: String, output: String) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        kutilities_media_converter::convert(&input, &output)
-    })
-    .await
-    .map_err(|e| e.to_string())?
 }
 #[tauri::command]
 pub async fn network_check(host: String, operation: String, port: u16) -> Result<String, String> {
@@ -203,18 +211,6 @@ pub fn clipboard_history_clear(app: tauri::AppHandle) -> Result<(), String> {
     kutilities_clipboard::history::clear(&history_path(&app)?)
 }
 
-#[tauri::command]
-pub async fn convert_media_batch(
-    inputs: Vec<String>,
-    folder: String,
-    extension: String,
-) -> Result<Vec<kutilities_media_converter::BatchItem>, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        kutilities_media_converter::convert_batch(inputs, folder, extension)
-    })
-    .await
-    .map_err(|e| e.to_string())?
-}
 #[tauri::command]
 pub async fn choose_files() -> Result<Vec<String>, String> {
     tauri::async_runtime::spawn_blocking(move||{
@@ -316,3 +312,12 @@ pub async fn ocr_clipboard(language: String) -> Result<String, String> {
     .await
     .map_err(|e| e.to_string())?
 }
+
+#[tauri::command]
+pub fn converter_engines() -> kutilities_media_converter::universal::Engines { kutilities_media_converter::universal::engines() }
+#[tauri::command]
+pub fn converter_start(inputs: Vec<String>, folder: String, category: String, format: String, state: tauri::State<'_, std::sync::Arc<kutilities_media_converter::universal::Manager>>) -> Result<(), String> { state.start(inputs, folder, category, format) }
+#[tauri::command]
+pub fn converter_status(state: tauri::State<'_, std::sync::Arc<kutilities_media_converter::universal::Manager>>) -> Result<kutilities_media_converter::universal::Snapshot, String> { state.snapshot() }
+#[tauri::command]
+pub fn converter_cancel(state: tauri::State<'_, std::sync::Arc<kutilities_media_converter::universal::Manager>>) -> Result<(), String> { state.cancel() }

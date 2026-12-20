@@ -4,6 +4,7 @@ mod hotkey;
 mod macro_hotkeys;
 mod utilities;
 mod zones;
+mod window_mode;
 
 #[tauri::command]
 fn read_clipboard() -> Result<String, String> {
@@ -134,6 +135,7 @@ async fn cleanup_tool(
     launcher: &hotkey::Hotkey,
     clicker: &clicker_hotkey::ClickerHotkey,
     macros: &macro_hotkeys::MacroHotkeys,
+    boost: &kutilities_system_monitor::boost::BoostManager,
     automation: &std::sync::Arc<kutilities_automation::Automation>,
     disks: &DiskManager,
     ai: &std::sync::Arc<kutilities_ai_assistant::LocalServer>,
@@ -150,7 +152,7 @@ async fn cleanup_tool(
             }
         }
         "macro" => {
-            macros.disable()?;
+            macros.disable_all()?;
             if ["recording", "playing"].contains(&automation.status().mode) {
                 automation.stop();
             }
@@ -158,6 +160,7 @@ async fn cleanup_tool(
                 tokio::time::sleep(std::time::Duration::from_millis(10)).await;
             }
         }
+        "monitor" => { boost.stop()?; },
         "disk" => {
             let scans = disks.cancel_all()?;
             while scans.iter().any(|scan| scan.progress().stage != 2) {
@@ -170,7 +173,7 @@ async fn cleanup_tool(
                 .await
                 .map_err(|e| e.to_string())??;
         }
-        "clipboard" | "capture" | "files" | "monitor" | "windows" | "ocr" | "media" | "network" => {
+        "clipboard" | "capture" | "files" | "windows" | "ocr" | "media" | "network" => {
         }
         _ => return Err("Unknown tool".into()),
     }
@@ -182,21 +185,45 @@ async fn deactivate_tool(
     launcher: tauri::State<'_, hotkey::Hotkey>,
     clicker: tauri::State<'_, clicker_hotkey::ClickerHotkey>,
     macros: tauri::State<'_, macro_hotkeys::MacroHotkeys>,
+    boost: tauri::State<'_, kutilities_system_monitor::boost::BoostManager>,
     automation: tauri::State<'_, std::sync::Arc<kutilities_automation::Automation>>,
     disks: tauri::State<'_, DiskManager>,
     ai: tauri::State<'_, std::sync::Arc<kutilities_ai_assistant::LocalServer>>,
+    converter: tauri::State<'_, std::sync::Arc<kutilities_media_converter::universal::Manager>>,
 ) -> Result<(), String> {
+    if tool == "media" {
+        let converter = converter.inner().clone();
+        tauri::async_runtime::spawn_blocking(move || converter.cancel_and_wait()).await.map_err(|e| e.to_string())??;
+    }
     cleanup_tool(
         &tool,
         &launcher,
         &clicker,
         &macros,
+        &boost,
         &automation,
         &disks,
         &ai,
     )
     .await
 }
+#[tauri::command]
+fn monitor_boost_start(pid: u32, creation_time: String, state: tauri::State<'_, kutilities_system_monitor::boost::BoostManager>) -> Result<kutilities_system_monitor::boost::BoostInfo, String> {
+    state.start(pid, &creation_time)
+}
+#[tauri::command]
+fn monitor_set_priority(pid: u32, creation_time: String, level: String, state: tauri::State<'_, kutilities_system_monitor::boost::BoostManager>) -> Result<kutilities_system_monitor::boost::BoostInfo, String> { state.set_priority(pid, &creation_time, &level) }
+#[tauri::command]
+fn monitor_open_location(pid: u32, creation_time: String) -> Result<(), String> {
+    let path = kutilities_system_monitor::boost::executable_path(pid, &creation_time)?;
+    let folder = path.parent().ok_or_else(|| "ไม่พบโฟลเดอร์ของโปรแกรม".to_string())?;
+    if !folder.is_dir() { return Err("ไม่พบโฟลเดอร์ของโปรแกรม".into()); }
+    kutilities_core::command(std::path::Path::new("explorer.exe")).arg(folder).spawn().map(|_|()).map_err(|e|e.to_string())
+}
+#[tauri::command]
+fn monitor_boost_stop(state: tauri::State<'_, kutilities_system_monitor::boost::BoostManager>) -> Result<kutilities_system_monitor::boost::StopOutcome, String> { state.stop() }
+#[tauri::command]
+fn monitor_boost_status(state: tauri::State<'_, kutilities_system_monitor::boost::BoostManager>) -> Result<Option<kutilities_system_monitor::boost::BoostInfo>, String> { state.status() }
 #[tauri::command]
 fn exit_after_cleanup(app: tauri::AppHandle) {
     app.exit(0);
@@ -209,7 +236,10 @@ async fn system_snapshot() -> Result<kutilities_system_monitor::Snapshot, String
 }
 fn main() {
     tauri::Builder::default()
+        .manage(window_mode::WindowMode::default())
         .manage(DiskManager::default())
+        .manage(std::sync::Arc::new(kutilities_media_converter::universal::Manager::default()))
+        .manage(kutilities_system_monitor::boost::BoostManager::default())
         .manage(hotkey::Hotkey::default())
         .manage(clicker_hotkey::ClickerHotkey::default())
         .manage(macro_hotkeys::MacroHotkeys::default())
@@ -225,7 +255,14 @@ fn main() {
             launch_tool,
             analyze_text,
             system_snapshot,
+            monitor_boost_start,
+            monitor_set_priority,
+            monitor_open_location,
+            monitor_boost_stop,
+            monitor_boost_status,
             deactivate_tool,
+            window_mode::window_display_mode,
+            window_mode::window_set_pin,
             exit_after_cleanup,
             list_disks,
             start_disk_scan,
@@ -242,6 +279,9 @@ fn main() {
             macro_hotkeys::enable_macro_hotkeys,
             macro_hotkeys::update_macro_hotkey_params,
             macro_hotkeys::disable_macro_hotkeys,
+            macro_hotkeys::enable_pattern_shortcuts,
+            macro_hotkeys::disable_pattern_shortcuts,
+            utilities::set_macro_patterns,
             utilities::play_macro,
             utilities::stop_automation,
             utilities::stop_macro_on_close,
@@ -260,8 +300,10 @@ fn main() {
             utilities::workspace_load,
             utilities::ocr_image,
             utilities::ocr_clipboard,
-            utilities::convert_media,
-            utilities::convert_media_batch,
+            utilities::converter_engines,
+            utilities::converter_start,
+            utilities::converter_status,
+            utilities::converter_cancel,
             utilities::choose_files,
             utilities::network_check,
             utilities::ai_server_status,
@@ -290,12 +332,41 @@ fn main() {
 mod lifecycle_tests {
     use super::*;
     use std::sync::Arc;
+    #[cfg(windows)]
+    #[test]
+    fn leaving_monitor_restores_boosted_child_process() {
+        use std::os::windows::process::CommandExt;
+        use windows_sys::Win32::{Foundation::CloseHandle, System::Threading::{OpenProcess, SetPriorityClass, NORMAL_PRIORITY_CLASS, PROCESS_SET_INFORMATION}};
+        struct ChildGuard(std::process::Child);
+        impl Drop for ChildGuard { fn drop(&mut self) { let _ = self.0.kill(); let _ = self.0.wait(); } }
+        let child = std::process::Command::new("powershell.exe").args(["-NoProfile","-NonInteractive","-Command","Start-Sleep -Seconds 30"]).creation_flags(0x08000000).spawn().unwrap();
+        let child = ChildGuard(child);
+        let handle = unsafe { OpenProcess(PROCESS_SET_INFORMATION, 0, child.0.id()) };
+        assert!(!handle.is_null());
+        assert_ne!(unsafe { SetPriorityClass(handle, NORMAL_PRIORITY_CLASS) }, 0);
+        unsafe { CloseHandle(handle) };
+        let snapshot = kutilities_system_monitor::snapshot();
+        let process = snapshot.processes.iter().find(|item| item.pid == child.0.id()).expect("test process missing");
+        let token = process.creation_time.as_ref().expect("test process identity missing");
+        let boost = kutilities_system_monitor::boost::BoostManager::default();
+        boost.start(process.pid, token).unwrap();
+        assert_eq!(kutilities_system_monitor::boost::inspect_process(process.pid,process.started_at).1.as_deref(),Some("Above normal"));
+        tauri::async_runtime::block_on(async {
+            let launcher=hotkey::Hotkey::default();let clicker=clicker_hotkey::ClickerHotkey::default();
+            let macros=macro_hotkeys::MacroHotkeys::default();let automation=Arc::new(kutilities_automation::Automation::default());
+            let disks=DiskManager::default();let ai=Arc::new(kutilities_ai_assistant::LocalServer::default());
+            cleanup_tool("monitor",&launcher,&clicker,&macros,&boost,&automation,&disks,&ai).await.unwrap();
+        });
+        assert!(boost.status().unwrap().is_none());
+        assert_eq!(kutilities_system_monitor::boost::inspect_process(process.pid,process.started_at).1.as_deref(),Some("Normal"));
+    }
     #[test]
     fn stops_automation_and_cancelled_disk_scans_before_leaving() {
         tauri::async_runtime::block_on(async {
             let launcher = hotkey::Hotkey::default();
             let clicker = clicker_hotkey::ClickerHotkey::default();
             let macros = macro_hotkeys::MacroHotkeys::default();
+            let boost = kutilities_system_monitor::boost::BoostManager::default();
             let automation = Arc::new(kutilities_automation::Automation::default());
             let disks = DiskManager::default();
             let ai = Arc::new(kutilities_ai_assistant::LocalServer::default());
@@ -305,6 +376,7 @@ mod lifecycle_tests {
                 &launcher,
                 &clicker,
                 &macros,
+                &boost,
                 &automation,
                 &disks,
                 &ai,
@@ -317,6 +389,7 @@ mod lifecycle_tests {
                 &launcher,
                 &clicker,
                 &macros,
+                &boost,
                 &automation,
                 &disks,
                 &ai,
@@ -337,6 +410,7 @@ mod lifecycle_tests {
                 &launcher,
                 &clicker,
                 &macros,
+                &boost,
                 &automation,
                 &disks,
                 &ai,
@@ -349,6 +423,7 @@ mod lifecycle_tests {
                 &launcher,
                 &clicker,
                 &macros,
+                &boost,
                 &automation,
                 &disks,
                 &ai,
@@ -366,6 +441,7 @@ mod lifecycle_tests {
                 &launcher,
                 &clicker,
                 &macros,
+                &boost,
                 &automation,
                 &disks,
                 &ai,
@@ -376,7 +452,7 @@ mod lifecycle_tests {
             assert_eq!(scan.progress().stage, 2);
             assert!(disks.current.lock().unwrap().is_none());
             std::fs::remove_dir(dir).unwrap();
-            cleanup_tool("ai", &launcher, &clicker, &macros, &automation, &disks, &ai)
+            cleanup_tool("ai", &launcher, &clicker, &macros, &boost, &automation, &disks, &ai)
                 .await
                 .unwrap();
             assert!(cleanup_tool(
@@ -384,6 +460,7 @@ mod lifecycle_tests {
                 &launcher,
                 &clicker,
                 &macros,
+                &boost,
                 &automation,
                 &disks,
                 &ai

@@ -1777,6 +1777,7 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "sysinfo",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
