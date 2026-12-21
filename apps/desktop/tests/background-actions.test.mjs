@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { stopToolWith, stoppedTool } from "../src/background-actions.ts";
+import { stopToolWith, stoppedTool } from "../src/shared/background/background-actions.ts";
 
 test("stopping disk sends only the disk deactivation and notifies only disk",async()=>{
  const calls=[],events=[];

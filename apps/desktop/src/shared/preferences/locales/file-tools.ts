@@ -1,0 +1,17 @@
+export const translations: Record<string, string> = {
+  "วางข้อความเพื่อนับจำนวนอักขระ คำ บรรทัด และไบต์ UTF-8": "Paste text to count characters, words, lines and UTF-8 bytes",
+  "วางหรือพิมพ์ข้อความที่นี่...": "Paste or type text here...",
+  "อักขระ": "Characters",
+  "คำ": "Words",
+  "บรรทัด": "Lines",
+  "ไบต์": "Bytes",
+  "นับคำโดยแบ่งตามช่องว่าง จึงอาจไม่ตรงกับการตัดคำภาษาไทย": "Words are split on spaces and may not match Thai word segmentation",
+  "ค้นหาไฟล์ซ้ำและไฟล์ที่ไม่ได้เข้าถึงนาน": "Find duplicates and old files",
+  "เปรียบเทียบเนื้อหาจริงโดยไม่ลบไฟล์ เวลาการเข้าถึงขึ้นอยู่กับการตั้งค่าของ Windows": "Compares file contents without deleting files. Access times depend on Windows settings.",
+  "ไม่ได้เข้าถึงอย่างน้อย (วัน)": "Not accessed for at least (days)",
+  "กำลังตรวจไฟล์...": "Checking files...",
+  "ตรวจไฟล์": "Check files",
+  "ตรวจไม่เกิน 100,000 รายการ เปรียบเทียบผู้สมัครไม่เกิน 1,000 ไฟล์ ขนาดไฟล์ไม่เกิน 64 MB และอ่านรวมไม่เกิน 512 MB": "Scans up to 100,000 items and compares up to 1,000 candidate files, each up to 64 MB and 512 MB total",
+  "ไฟล์ซ้ำ (": "Duplicate files (",
+  "ไฟล์ที่เข้าถึงนานแล้ว (": "Old files (",
+};

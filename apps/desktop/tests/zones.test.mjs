@@ -1,5 +1,5 @@
 import { strict as assert } from "node:assert";
-import { generate, templates, windowsSnapPresets, extraSnapPresets, uniquePresetLayouts } from "../src/zone-layouts.ts";
+import { generate, templates, windowsSnapPresets, extraSnapPresets, uniquePresetLayouts } from "../src/features/window-manager/zone-layouts.ts";
 const base = {id:"test",name:"Test",kind:"grid",rows:1,columns:1,gap:8,priority:60};
 function verifyPartition(zones) {
  assert.equal(zones.reduce((sum,z)=>sum+z.width*z.height,0),10000*10000);

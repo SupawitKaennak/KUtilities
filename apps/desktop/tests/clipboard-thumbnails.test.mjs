@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {ThumbnailQueue} from "../src/clipboard-thumbnails.ts";
+import {ThumbnailQueue} from "../src/features/clipboard/clipboard-thumbnails.ts";
 
 test("limits concurrent image work and skips cancelled queued images",async()=>{
  const queue=new ThumbnailQueue(2);let running=0,max=0;const started=[],resolvers=[];

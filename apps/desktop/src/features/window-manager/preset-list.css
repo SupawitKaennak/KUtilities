@@ -1,0 +1,5 @@
+/* Keep long preset and custom lists inside their own scrollable area. */
+.zones-presets-scroll{max-height:min(385px,46vh);overflow-y:auto;overflow-x:hidden;margin-top:16px;padding:3px 7px 6px 3px;scrollbar-width:thin;scrollbar-color:#6b627b transparent;border-radius:11px}
+.zones-presets-scroll:focus-visible{outline:2px solid #b4a8ff;outline-offset:2px}
+.zones-presets-scroll .zones-template-grid{margin-top:0}
+

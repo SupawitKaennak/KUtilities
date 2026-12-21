@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { activityLabel, emptyBackground, hasBackground, toolActivity } from "../src/background-status.ts";
+import { activityLabel, emptyBackground, hasBackground, toolActivity } from "../src/shared/background/background-status.ts";
 
 test("maps independent background jobs to the matching menu only",()=>{
   const state={...emptyBackground,activities:["Disk Analyzer","File Converter","Clipboard"]};

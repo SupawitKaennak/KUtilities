@@ -1,0 +1,149 @@
+import { MiniToolbar } from "./components/MiniToolbar";
+import { HomeDashboard } from "./components/HomeDashboard";
+import { ToolDialog } from "./components/ToolDialog";
+import { ToolContent } from "./ToolContent";
+import { t } from "../shared/preferences/preference-store";
+import { usePreferences } from "../shared/preferences/preference-store";
+import React, { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
+import { invoke as rawInvoke, isTauri } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { toolGate } from "../shared/runtime/tool-gate";
+import { useToolbarTooltip } from "./window/toolbar-tooltip";
+import { stopAllBackground, useBackground } from "../shared/background/background-context";
+import { type ToolId } from "../shared/background/background-status";
+import { Command } from "lucide-react";
+import { tools } from "./tool-catalog";
+
+const roadmap: Partial<Record<ToolId, string[]>> = {
+  clicker:["ตั้งช่วงเวลาและหยุดการคลิกอัตโนมัติ"],
+  windows:["จัดตำแหน่งและขนาดหน้าต่าง", "บันทึกและเรียกใช้ workspace"],
+  ocr:["อ่านข้อความจากภาพ", "แปลภาษาและบันทึกผล"],
+  media:["แปลงภาพ วิดีโอ เสียง และเอกสาร", "ประมวลผลหลายไฟล์"],
+  macro:["บันทึกเมาส์และคีย์บอร์ด", "สร้างเงื่อนไขและ workflow"],
+  network:["วิเคราะห์การเชื่อมต่อและเครือข่าย"],
+  ai:["ผู้ช่วย AI และโมเดลแบบออฟไลน์"],
+};
+export default function App() {
+  usePreferences();
+  const background=useBackground();
+  const [active, setActive] = useState<ToolId | null>(null);
+  const [storageDrive,setStorageDrive]=useState("");
+  const [barMode, setBarMode] = useState<"vertical" | "horizontal" | null>(null);
+  const barRef = useRef<"vertical" | "horizontal" | null>(null);
+  const tooltip=useToolbarTooltip(barMode==="vertical");
+  const [pinned, setPinned] = useState(false);
+  const pinnedRef = useRef(false);
+  const barBusyRef = useRef(false);
+  const [barBusy, setBarBusy] = useState(false);
+  const activeRef = useRef<ToolId | null>(null);
+  const transitionRef = useRef(false);
+  const exitRequested = useRef(false);
+  const [transitioning, setTransitioning] = useState(false);
+  const [error, setError] = useState("");
+  const selected = tools.find(t => t.id === active);
+  useEffect(()=>{if(!active)return;const previous=document.body.style.overflow;document.body.style.overflow="hidden";return()=>{document.body.style.overflow=previous}},[active]);
+  const navigate = async (next: ToolId | null, exit = false) => {
+    if (exit) exitRequested.current = true;
+    if (transitionRef.current) return;
+    const previous = activeRef.current;
+    if (!previous && next && !exitRequested.current) {
+      toolGate.startSession(); activeRef.current = next; setActive(next); setError(""); return;
+    }
+    if (!toolGate.begin()) return;
+    transitionRef.current = true; setTransitioning(true);
+    try {
+      await toolGate.settle();
+      if (exitRequested.current && isTauri()) await stopAllBackground();
+      if (previous && !next && !exitRequested.current && barRef.current && isTauri())
+        await rawInvoke("window_display_mode", {mode:barRef.current,pinned:pinnedRef.current,itemCount:tools.length});
+      // Unmount the old tool while its gate is still closed, then mount the next one.
+      flushSync(() => { activeRef.current = null; setActive(null); });
+      toolGate.end(true);
+      if (exitRequested.current) { if (isTauri()) await rawInvoke("exit_after_cleanup"); return; }
+      if (next) { activeRef.current = next; setActive(next); setError(""); }
+    } catch (e) {
+      exitRequested.current = false; setError(t("หยุดเครื่องมือไม่สำเร็จ: {0}", String(e)));
+    } finally { toolGate.end(); transitionRef.current = false; setTransitioning(false); }
+  };
+  const open = (id: ToolId) => { setStorageDrive(""); void navigate(id); };
+  const changeBar = async (mode: "vertical" | "horizontal" | null) => {
+    if (barBusyRef.current || transitionRef.current || activeRef.current) return;
+    barBusyRef.current=true; setBarBusy(true); setError("");tooltip.hide();
+    try {
+      if (isTauri()) await rawInvoke("window_display_mode", {mode:mode ?? "normal",pinned:pinnedRef.current,itemCount:tools.length});
+      barRef.current=mode; setBarMode(mode);
+    } catch (e) { setError(t("เปลี่ยนขนาดหน้าต่างไม่สำเร็จ: {0}",String(e))); }
+    finally { barBusyRef.current=false; setBarBusy(false); }
+  };
+  const openFromBar = async (id: ToolId) => {
+    setStorageDrive("");
+    if (barBusyRef.current || transitionRef.current) return;
+    barBusyRef.current=true; setBarBusy(true); setError("");tooltip.hide();
+    try {
+      if (isTauri()) await rawInvoke("window_display_mode", {mode:"popup",pinned:pinnedRef.current,itemCount:tools.length,popupWide:tools.find(tool=>tool.id===id)?.popup!=="standard",anchorMode:barRef.current});
+      await navigate(id);
+    } catch (e) { setError(t("เปลี่ยนขนาดหน้าต่างไม่สำเร็จ: {0}",String(e))); }
+    finally { barBusyRef.current=false; setBarBusy(false); }
+  };
+  const togglePin = async () => {
+    if (barBusyRef.current || transitionRef.current) return;
+    barBusyRef.current=true; setBarBusy(true); setError("");
+    try {
+      const next=!pinnedRef.current;
+      if (isTauri()) await rawInvoke("window_set_pin", {pinned:next});
+      pinnedRef.current=next; setPinned(next);
+    } catch(e) { setError(t("ตั้งค่าหน้าต่างไม่สำเร็จ: {0}",String(e))); }
+    finally { barBusyRef.current=false; setBarBusy(false); }
+  };
+  useEffect(() => {
+    if (!isTauri()) return;
+    let disposed=false;let remove:undefined|(()=>void);
+    void listen("open-launcher",()=>{if(transitionRef.current)return;if(barRef.current&&!activeRef.current)void openFromBar("launcher");else if(activeRef.current!=="launcher")void navigate("launcher");}).then(fn=>{if(disposed)fn();else remove=fn;});
+    return()=>{disposed=true;remove?.();};
+  }, []);
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape" && activeRef.current) void navigate(null); };
+    window.addEventListener("keydown", onKey); return () => window.removeEventListener("keydown", onKey);
+  }, []);
+  useEffect(() => {
+    if (!isTauri()) return;
+    let disposed=false;let remove:undefined|(()=>void);
+    void getCurrentWindow().onCloseRequested(event=>{event.preventDefault();void navigate(null,true);}).then(fn=>{if(disposed)fn();else remove=fn;});
+    return()=>{disposed=true;remove?.();};
+  }, []);
+  const activeStop = active&&background.stopping.has(active)?<div className="background-stop-shield" role="status"><div>{t("กำลังหยุด…")}</div></div>:null;
+  const transitionNotice = transitioning ? <div className="tool-transition" role="status"><div>{t("กำลังหยุดเครื่องมือและรอให้งานที่เริ่มไว้เสร็จ…")}</div></div> : null;
+  const dragBar = (event: React.MouseEvent<HTMLElement>) => {
+    if (!isTauri() || event.button !== 0 || event.detail > 1 || barBusyRef.current || transitionRef.current) return;
+    const target = event.target;
+    if (!(target instanceof Element) || target.closest("button, input, select, textarea, a, .mini-error, .tool-transition")) return;
+    const scrollArea = target.closest<HTMLElement>(".mini-tools");
+    if (scrollArea) {
+      const bounds=scrollArea.getBoundingClientRect();
+      if (event.clientX >= bounds.left+scrollArea.clientWidth || event.clientY >= bounds.top+scrollArea.clientHeight) return;
+    }
+    event.preventDefault();
+    void getCurrentWindow().startDragging().catch(e=>setError(t("ลากหน้าต่างไม่สำเร็จ: {0}",String(e))));
+  };
+  const dragPopup = (event:React.MouseEvent<HTMLElement>) => {
+    if(!barMode || !isTauri() || event.button!==0 || event.detail>1 || transitionRef.current)return;
+    const target=event.target;
+    if(!(target instanceof Element)||target.closest("button, input, select, textarea, a"))return;
+    event.preventDefault();void getCurrentWindow().startDragging().catch(e=>setError(t("ลากหน้าต่างไม่สำเร็จ: {0}",String(e))));
+  };
+  if (barMode && !active) return <MiniToolbar barMode={barMode} barBusy={barBusy} transitioning={transitioning} pinned={pinned} error={error} setError={setError} onOpenFromBar={openFromBar} onChangeBar={changeBar} onTogglePin={togglePin} onDragBar={dragBar} transitionNotice={transitionNotice} tooltip={tooltip} background={background}/>;
+  return <main className={`min-h-screen bg-[#0b0b0d] text-[#f4f4f5] ${barMode?"mini-popup":""}`}>
+    <HomeDashboard transitioning={transitioning} barBusy={barBusy} onOpen={open} onChangeBar={changeBar} background={background}/>
+    {transitionNotice}{activeStop}
+    {selected && <ToolDialog selected={selected} active={active} onClose={()=>void navigate(null)} onDragPopup={dragPopup}>
+      <div className="pt-5">
+        <ToolContent id={selected.id} drive={storageDrive} onClose={()=>void navigate(null)} onOpen={open} onStorage={(tool,drive)=>{setStorageDrive(drive);void navigate(tool)}}/>
+        {!selected.ready && <div className="planned"><div className="planned-icon"><Command size={23}/></div><h3 className="mt-4 font-semibold">{t("กำลังวางแผนพัฒนา")}</h3><p className="mt-2 text-sm leading-relaxed text-zinc-500">{t("ฟีเจอร์นี้ยังไม่พร้อมใช้งาน")}</p><ul className="mt-4 space-y-2 text-sm text-zinc-400">{roadmap[selected.id]?.map(item => <li key={item}>• {t(item)}</li>)}</ul></div>}
+        {error && <p className="feedback error" role="alert">{error}</p>}
+      </div></ToolDialog>}
+  </main>;
+}
+
+

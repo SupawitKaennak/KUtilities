@@ -58,7 +58,7 @@ pub struct WatchStatus {enabled:bool,error:Option<String>}
 pub fn clipboard_watch_status(watcher:tauri::State<'_, ClipboardWatcher>)->Result<WatchStatus,String>{watcher.status()}
 #[tauri::command]
 pub fn clipboard_watch_set(enabled: bool, app: tauri::AppHandle, watcher: tauri::State<'_, ClipboardWatcher>) -> Result<(), String> {
-    if enabled { watcher.start(crate::utilities::history_path(&app)?) } else { watcher.stop() }
+    if enabled { watcher.start(crate::utilities::clipboard::history_path(&app)?) } else { watcher.stop() }
 }
 
 #[cfg(all(test,windows))]
