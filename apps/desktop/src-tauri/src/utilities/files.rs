@@ -30,3 +30,8 @@ pub async fn inspect_files(
     .await
     .map_err(|e| e.to_string())?
 }
+#[tauri::command]
+pub fn third_party_credits(full: bool) -> String {
+    let notices=include_str!("../../../../../THIRD_PARTY_NOTICES.md");
+    if full { format!("{}\n\n{}", notices, include_str!("../../../../../THIRD_PARTY_DEPENDENCIES.md")) } else { notices.to_owned() }
+}

@@ -8,7 +8,10 @@ export class ToolGate {
  begin():boolean {if(this.closing)return false;this.closing=true;return true;}
  track<T>(start:()=>Promise<T>,session=this.generation):Promise<T> {
   if(this.closing||session!==this.generation)return Promise.reject(new Error("เครื่องมือนี้ไม่ได้เปิดอยู่"));
-  const operation=Promise.resolve().then(start);
+  const operation=Promise.resolve().then(()=>{
+   if(this.closing||session!==this.generation)throw new Error("เครื่องมือนี้ไม่ได้เปิดอยู่");
+   return start();
+  });
   this.pending.add(operation);
   void operation.then(()=>this.pending.delete(operation),()=>this.pending.delete(operation));
   return operation;

@@ -34,3 +34,9 @@ test("partial macro failure still refreshes its shared controls",async()=>{
  assert.equal(stoppedTool({detail:{tool:"all"}},"disk"),true);
  assert.equal(stoppedTool({detail:{tool:"macro"}},"clipboard"),false);
 });
+test("stopping NVIDIA setup and Process Manager uses separate targets",async()=>{
+ const calls=[];
+ await stopToolWith(async(_,args)=>calls.push(args.tool),"monitor",()=>{});
+ await stopToolWith(async(_,args)=>calls.push(args.tool),"process",()=>{});
+ assert.deepEqual(calls,["gpu-driver","monitor"]);
+});

@@ -1,3 +1,4 @@
+import { DependencyNotice } from "../../shared/dependencies/DependencyNotice";
 import {useEffect,useState} from "react";
 import {AlertTriangle,CheckCircle2,FolderOpen,HardDrive,Play,RefreshCw,Square} from "lucide-react";
 import {useToolCall} from "../../shared/runtime/tool-runtime";
@@ -15,7 +16,8 @@ export default function WinfrRecovery({initialDrive,onRunningChange}:{initialDri
  const start=async()=>{const note=filter.trim()||t("ทุกไฟล์ที่ WinFR รองรับ");if(!window.confirm(t("เริ่มกู้จาก {0} ไปยัง {1} หรือไม่?\nโหมด: {2}\nตัวกรอง: {3}\nWinFR จะบันทึกผลในโฟลเดอร์ใหม่และตอบรับคำถามระหว่างทำงานโดยอัตโนมัติ",source,destination,mode,note)))return;
   setBusy(true);setError("");try{const value=await call<Job>("winfr_start",{source,destination,mode,filter});setJob(value)}catch(e){setError(String(e))}finally{setBusy(false)}};
  const cancel=async()=>{setBusy(true);try{await call("winfr_cancel")}catch(e){setError(String(e))}finally{setBusy(false)}};
- return <div className="winfr-section"><div className="storage-info"><HardDrive size={16}/><span>{t("กู้ไฟล์ที่ลบถาวรด้วย Windows File Recovery · เลือกปลายทางคนละไดรฟ์กับต้นทาง")}</span></div>
+ useEffect(()=>{let live=true;const refresh=()=>void call<Availability>("winfr_availability").then(v=>{if(live)setAvailable(v)}).catch(()=>{});window.addEventListener("kutilities-dependencies-changed",refresh);return()=>{live=false;window.removeEventListener("kutilities-dependencies-changed",refresh)}},[]);
+ return <div className="winfr-section"><DependencyNotice owner="recovery" items={[{id:"winfr",name:"Windows File Recovery",purpose:"กู้ไฟล์ที่ลบถาวร",installed:available?.installed}]}/><div className="storage-info"><HardDrive size={16}/><span>{t("กู้ไฟล์ที่ลบถาวรด้วย Windows File Recovery · เลือกปลายทางคนละไดรฟ์กับต้นทาง")}</span></div>
  {available&&!available.installed&&<div className="storage-warning"><AlertTriangle size={16}/>{t("ไม่พบ WinFR กรุณาติดตั้ง Windows File Recovery และเปิด KUtilities ใหม่")}</div>}
  {available?.installed&&!available.elevated&&<div className="storage-warning"><AlertTriangle size={16}/><span>{t("WinFR ต้องใช้สิทธิ์ผู้ดูแลระบบ ปิด KUtilities แล้วคลิกขวาไฟล์โปรแกรม เลือก Run as administrator")}</span></div>}
  <section className="storage-panel winfr-panel"><div className="storage-panel-head"><div><h3>Windows File Recovery</h3><p>{available?.installed?t("ตรวจพบ WinFR แล้ว"):available?t("ไม่พบ WinFR"):t("กำลังตรวจสอบ WinFR…")}</p></div><span className={available?.installed?"winfr-availability ready":"winfr-availability"}>{available?.installed?"WINFR READY":"WINFR"}</span></div>

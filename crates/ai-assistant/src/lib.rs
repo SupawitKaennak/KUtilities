@@ -7,6 +7,7 @@ fn exe() -> Result<PathBuf, String> {
     kutilities_core::find_executable("ollama.exe", &extras)
         .ok_or("Ollama not found; install it and a local model".into())
 }
+pub fn installed() -> bool { exe().is_ok() }
 fn local_command() -> Result<std::process::Command, String> {
     let mut cmd = kutilities_core::command(&exe()?);
     cmd.env("OLLAMA_HOST", "127.0.0.1:11434")

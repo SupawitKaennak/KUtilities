@@ -41,3 +41,20 @@ test("Macro recording, playback and clicker have distinct labels and states",()=
  assert.equal(activityLabel("clicking"),"กำลังคลิก");
  assert.equal(activityLabel("shortcut"),"ปุ่มลัดพร้อมใช้งาน");
 });
+
+test("process priority activity belongs to Process Manager",()=>{
+ const state={...emptyBackground,activities:["Performance Mode"]};
+ assert.deepEqual(toolActivity(state,"process"),{kind:"running",details:["Performance Mode"]});
+ assert.equal(toolActivity(state,"monitor"),null);
+});
+
+test("SDXL activity belongs to OCR and has a separate stop target",()=>{
+ const state={...emptyBackground,activities:["OCR & Translate"]};
+ assert.deepEqual(toolActivity(state,"ocr"),{kind:"running",details:["OCR & Translate"]});
+ assert.equal(toolActivity(state,"media"),null);
+});
+test("NVIDIA installation status belongs only to System Monitor",()=>{
+ const state={...emptyBackground,activities:["NVIDIA setup"]};
+ assert.deepEqual(toolActivity(state,"monitor"),{kind:"running",details:["NVIDIA setup"]});
+ assert.equal(toolActivity(state,"process"),null);
+});

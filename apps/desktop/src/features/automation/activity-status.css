@@ -1,6 +1,6 @@
 /* Macro recording is distinct from playback and armed shortcuts. */
-.tool-card-status.recording{color:#f4919a}
-.tool-card-status.recording>span,.mini-tool-status.recording{background:#f06c79;box-shadow:0 0 7px #f06c7980}
-html[data-theme="light"] .tool-card-status.recording{color:#ad3444}
-html[data-theme="light"] .tool-card-status.playing,html[data-theme="light"] .tool-card-status.clicking{color:#267943}
+.tool-card-status.recording{color:#a7a7a7}
+.tool-card-status.recording>span,.mini-tool-status.recording{background:#898989;box-shadow:0 0 7px #89898980}
+html[data-theme="light"] .tool-card-status.recording{color:#4f4f4f}
+html[data-theme="light"] .tool-card-status.playing,html[data-theme="light"] .tool-card-status.clicking{color:#636363}
 

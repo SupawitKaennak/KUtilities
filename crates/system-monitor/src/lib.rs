@@ -1,4 +1,6 @@
 pub mod boost;
+mod gpu_engines;
+mod disk_performance;
 use serde::Serialize;
 use sysinfo::{Disks, Networks, System, Users};
 #[derive(Serialize)]
@@ -7,6 +9,7 @@ pub struct ProcessInfo {
     pub name: String,
     pub memory: u64,
     pub cpu_percent: f32,
+    pub io_bytes_per_second: Option<f64>,
     pub started_at: u64,
     pub creation_time: Option<String>,
     pub priority: Option<String>,
@@ -37,7 +40,12 @@ pub struct GpuInfo {
     pub percent: f32,
     pub used_mb: u64,
     pub total_mb: u64,
+    pub encoder_percent: Option<f32>, pub decoder_percent: Option<f32>,
+    pub temperature_c: Option<f32>, pub driver_version: Option<String>, pub pci_bus_id: Option<String>,
+    pub engine_3d: Option<f64>, pub engine_copy: Option<f64>,
+    pub shared_used_bytes: Option<u64>, pub shared_total_bytes: Option<u64>,
 }
+fn optional_gpu_string(s: &str) -> Option<String> { if s.is_empty() || s == "[N/A]" || s == "N/A" { None } else { Some(s.to_string()) } }
 fn nvidia_gpus() -> Vec<GpuInfo> {
     let mut command = std::process::Command::new("nvidia-smi.exe");
     #[cfg(windows)]
@@ -47,7 +55,7 @@ fn nvidia_gpus() -> Vec<GpuInfo> {
     }
     let mut child = match command
         .args([
-            "--query-gpu=name,utilization.gpu,memory.used,memory.total",
+            "--query-gpu=name,utilization.gpu,memory.used,memory.total,utilization.encoder,utilization.decoder,temperature.gpu,driver_version,pci.bus_id",
             "--format=csv,noheader,nounits",
         ])
         .stdout(std::process::Stdio::piped())
@@ -76,7 +84,7 @@ fn nvidia_gpus() -> Vec<GpuInfo> {
         .lines()
         .filter_map(|line| {
             let parts: Vec<_> = line.split(',').map(str::trim).collect();
-            if parts.len() != 4 {
+            if parts.len() != 9 {
                 return None;
             }
             Some(GpuInfo {
@@ -84,6 +92,10 @@ fn nvidia_gpus() -> Vec<GpuInfo> {
                 percent: parts[1].parse().ok()?,
                 used_mb: parts[2].parse().ok()?,
                 total_mb: parts[3].parse().ok()?,
+                encoder_percent: parts[4].parse().ok(), decoder_percent: parts[5].parse().ok(),
+                temperature_c: parts[6].parse().ok(),
+                driver_version: optional_gpu_string(parts[7]), pci_bus_id: optional_gpu_string(parts[8]),
+                engine_3d: None, engine_copy: None, shared_used_bytes: None, shared_total_bytes: None,
             })
         })
         .collect()
@@ -113,9 +125,12 @@ pub struct Snapshot {
     pub networks: Vec<NetworkInfo>,
     pub gpus: Vec<GpuInfo>,
 }
-pub fn snapshot() -> Snapshot {
+pub fn snapshot() -> Snapshot { snapshot_impl(true) }
+pub fn process_snapshot() -> Snapshot { snapshot_impl(false) }
+fn snapshot_impl(include_devices:bool) -> Snapshot {
     let mut system = System::new_all();
     let mut networks = Networks::new_with_refreshed_list();
+    let initial:std::collections::HashMap<_,_> = system.processes().iter().map(|(pid,p)|(*pid,p.start_time())).collect();
     let started = std::time::Instant::now();
     std::thread::sleep(sysinfo::MINIMUM_CPU_UPDATE_INTERVAL);
     system.refresh_cpu_all();
@@ -135,6 +150,9 @@ pub fn snapshot() -> Snapshot {
                 name: process.name().to_string_lossy().into_owned(),
                 memory: process.memory(),
                 cpu_percent: process.cpu_usage(),
+                io_bytes_per_second: if info.io_available && initial.get(pid)==Some(&process.start_time()) {
+                    let io=process.disk_usage();Some(io.read_bytes.saturating_add(io.written_bytes) as f64 / elapsed)
+                } else { None },
                 started_at: process.start_time(),
                 creation_time: info.creation_time,
                 priority: info.priority,
@@ -174,7 +192,7 @@ pub fn snapshot() -> Snapshot {
         processes,
         disks,
         networks,
-        gpus: nvidia_gpus(),
+        gpus: if include_devices { nvidia_gpus() } else { Vec::new() },
     }
 }
 
@@ -189,4 +207,42 @@ pub fn mounted_disks() -> Vec<DiskInfo> {
             available: disk.available_space(),
         })
         .collect()
+}
+
+/// Lightweight live metrics for the performance dashboard; no process enumeration.
+#[derive(Serialize)]
+pub struct PerformanceSnapshot {
+    pub cpu_percent: f32, pub cpu_cores: Vec<f32>, pub cpu_name: String,
+    pub cpu_speed_mhz: u64, pub uptime_seconds: u64,
+    pub used_memory: u64, pub total_memory: u64, pub available_memory: u64,
+    pub disks: Vec<DiskInfo>, pub physical_disks: Vec<disk_performance::DiskPerformance>, pub networks: Vec<NetworkInfo>, pub gpus: Vec<GpuInfo>,
+}
+pub fn performance_snapshot() -> PerformanceSnapshot {
+    let mut system = System::new();
+    let engine_query = gpu_engines::EngineQuery::start();
+    let disk_query = disk_performance::Query::start();
+    system.refresh_cpu_all();
+    let mut networks = Networks::new_with_refreshed_list();
+    let started = std::time::Instant::now();
+    std::thread::sleep(sysinfo::MINIMUM_CPU_UPDATE_INTERVAL);
+    system.refresh_cpu_all(); system.refresh_memory(); networks.refresh(true);
+    let elapsed = started.elapsed().as_secs_f64().max(0.001);
+    let mut gpus = nvidia_gpus();
+    if gpus.len() == 1 {
+        if let Some((three_d, copy, shared)) = engine_query.and_then(|q| q.read()) { gpus[0].engine_3d = three_d; gpus[0].engine_copy = copy; gpus[0].shared_used_bytes = shared; }
+        gpus[0].shared_total_bytes = gpu_engines::shared_memory_total();
+    }
+    PerformanceSnapshot {
+        cpu_percent: system.global_cpu_usage(),
+        cpu_cores: system.cpus().iter().map(|cpu| cpu.cpu_usage()).collect(),
+        cpu_name: system.cpus().first().map(|cpu|cpu.brand().to_string()).unwrap_or_default(),
+        cpu_speed_mhz: system.cpus().first().map(|cpu|cpu.frequency()).unwrap_or(0),
+        uptime_seconds: System::uptime(), used_memory: system.used_memory(),
+        total_memory: system.total_memory(), available_memory: system.available_memory(),
+        disks: mounted_disks(),
+        physical_disks: disk_query.map(|q|q.read()).unwrap_or_default(),
+        networks: networks.iter().map(|(name,data)| NetworkInfo { name:name.clone(),
+          received_per_second:data.received() as f64/elapsed, sent_per_second:data.transmitted() as f64/elapsed }).collect(),
+        gpus,
+    }
 }

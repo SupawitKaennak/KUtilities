@@ -17,7 +17,17 @@ pub(crate) fn monitor_boost_stop(state: tauri::State<'_, kutilities_system_monit
 pub(crate) fn monitor_boost_status(state: tauri::State<'_, kutilities_system_monitor::boost::BoostManager>) -> Result<Option<kutilities_system_monitor::boost::BoostInfo>, String> { state.status() }
 #[tauri::command]
 pub(crate) async fn system_snapshot() -> Result<kutilities_system_monitor::Snapshot, String> {
-    tauri::async_runtime::spawn_blocking(kutilities_system_monitor::snapshot)
+    tauri::async_runtime::spawn_blocking(kutilities_system_monitor::process_snapshot)
         .await
         .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub(crate) async fn performance_snapshot() -> Result<kutilities_system_monitor::PerformanceSnapshot, String> {
+    tauri::async_runtime::spawn_blocking(kutilities_system_monitor::performance_snapshot).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub(crate) fn process_terminate(pid:u32,creation_time:String)->Result<(),String>{
+    kutilities_system_monitor::boost::terminate_process(pid,&creation_time)
 }

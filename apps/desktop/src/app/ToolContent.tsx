@@ -4,6 +4,7 @@ import { DiskCleanup, FileRecovery } from "../features/storage/StorageTools";
 import DiskAnalyzer from "../features/storage/DiskAnalyzer";
 import UniversalConverter from "../features/converter/UniversalConverter";
 import SystemMonitor from "../features/system-monitor/SystemMonitor";
+import ProcessManager from "../features/process/ProcessManager";
 import ZoneEditor from "../features/window-manager/ZoneEditor";
 import LauncherPanel from "../features/launcher/LauncherPanel";
 import FileToolsPanel from "../features/file-tools/FileToolsPanel";
@@ -19,6 +20,7 @@ type PanelProps=Omit<Props,"id">;
 /** Adapters isolate feature-specific props from the desktop shell. */
 const panels:Partial<Record<ToolId,ComponentType<PanelProps>>>= {
  monitor:({onClose})=><SystemMonitor onClose={onClose}/>,
+ process:()=> <ProcessManager/>,
  media:({onClose})=><UniversalConverter onClose={onClose}/>,
  clean:({drive,onClose})=><DiskCleanup drive={drive} onClose={onClose}/>,
  recovery:({drive,onClose})=><FileRecovery drive={drive} onClose={onClose}/>,

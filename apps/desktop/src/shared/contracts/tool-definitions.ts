@@ -1,6 +1,6 @@
 /** Stable IDs form the contract between the desktop shell and native commands. */
-export type ToolId = "launcher" | "clipboard" | "capture" | "files" | "monitor" | "clicker" | "windows" | "ocr" | "media" | "macro" | "network" | "ai" | "disk" | "clean" | "recovery";
-export type ToolIcon = "search"|"clipboard"|"capture"|"disk"|"clean"|"recovery"|"folder"|"monitor"|"windows"|"ocr"|"converter"|"macro"|"network"|"ai";
+export type ToolId = "launcher" | "clipboard" | "capture" | "files" | "monitor" | "process" | "clicker" | "windows" | "ocr" | "media" | "macro" | "network" | "ai" | "disk" | "clean" | "recovery";
+export type ToolIcon = "search"|"clipboard"|"capture"|"disk"|"clean"|"recovery"|"folder"|"monitor"|"process"|"windows"|"ocr"|"converter"|"macro"|"network"|"ai";
 export type ToolDefinition = {id:ToolId;name:string;description:string;icon:ToolIcon;popup:"standard"|"wide"|"macro";activities:readonly string[];stopTargets:readonly string[]};
 /** Declarative metadata shared by navigation, background status and stop actions. */
 export const toolDefinitions:readonly ToolDefinition[]=[
@@ -11,9 +11,10 @@ export const toolDefinitions:readonly ToolDefinition[]=[
  {id:"clean",name:"Disk Cleanup",description:"ตรวจและลบไฟล์ชั่วคราว",icon:"clean",popup:"wide",activities:["Disk Cleanup"],stopTargets:["clean"]},
  {id:"recovery",name:"File Recovery",description:"กู้ไฟล์จาก Recycle Bin",icon:"recovery",popup:"wide",activities:["File Recovery"],stopTargets:["recovery"]},
  {id:"files",name:"File Tools",description:"วิเคราะห์ข้อความอย่างรวดเร็ว",icon:"folder",popup:"standard",activities:[],stopTargets:[]},
- {id:"monitor",name:"System Monitor",description:"ดูการใช้งาน CPU และหน่วยความจำ",icon:"monitor",popup:"wide",activities:["Performance Mode"],stopTargets:["monitor"]},
+ {id:"monitor",name:"System Monitor",description:"ดูการใช้งาน CPU และหน่วยความจำ",icon:"monitor",popup:"wide",activities:["NVIDIA setup"],stopTargets:["gpu-driver"]},
+ {id:"process",name:"Process Manager",description:"ดูและจัดการโปรเซส",icon:"process",popup:"wide",activities:["Performance Mode"],stopTargets:["monitor"]},
  {id:"windows",name:"Window Manager",description:"จัดการหน้าต่าง",icon:"windows",popup:"wide",activities:[],stopTargets:[]},
- {id:"ocr",name:"OCR & Translate",description:"อ่านข้อความจากภาพ",icon:"ocr",popup:"standard",activities:[],stopTargets:[]},
+ {id:"ocr",name:"OCR & Translate",description:"อ่านข้อความจากภาพ",icon:"ocr",popup:"wide",activities:["OCR & Translate"],stopTargets:["ocr"]},
  {id:"media",name:"Universal File Converter",description:"แปลงภาพ วิดีโอ เสียง และเอกสาร",icon:"converter",popup:"wide",activities:["File Converter"],stopTargets:["media"]},
  {id:"macro",name:"Macro Recorder",description:"บันทึกและเล่นชุดคำสั่ง",icon:"macro",popup:"macro",activities:["Auto Clicker","Mouse Recorder","Macro"],stopTargets:["clicker","macro"]},
  {id:"network",name:"Network Tools",description:"เครื่องมือเครือข่าย",icon:"network",popup:"standard",activities:[],stopTargets:[]},
