@@ -1,0 +1,2 @@
+# PaddleOCR dictionaries contain meaningful space tokens and require exact LF bytes.
+crates/ocr/models/*.txt text eol=lf -whitespace

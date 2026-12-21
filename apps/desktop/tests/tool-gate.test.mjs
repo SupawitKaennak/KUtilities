@@ -11,4 +11,17 @@ await assert.rejects(gate.track(async()=>1,old),/ไม่ได้เปิด�
 const fresh=gate.current();assert.notEqual(fresh,old);assert.equal(await gate.track(async()=>42,fresh),42);
 const rejected=gate.track(async()=>{throw new Error("failure")},fresh);await assert.rejects(rejected,/failure/);
 assert.equal(gate.begin(),true);await gate.settle();gate.end();assert.equal(await gate.track(async()=>7,fresh),7);
+// A running operation may continue in the background without blocking a new page.
+const navigation=new ToolGate();navigation.startSession();const first=navigation.current();
+let finishLong;
+const longOperation=navigation.track(()=>new Promise(resolve=>{finishLong=resolve}),first);
+await Promise.resolve();
+let startedAfterClose=false;
+const queued=navigation.track(async()=>{startedAfterClose=true},first);
+const queuedResult=assert.rejects(queued,/ไม่ได้เปิดอยู่/);
+assert.equal(navigation.begin(),true);navigation.end(true);
+await queuedResult;assert.equal(startedAfterClose,false);
+assert.equal(await navigation.track(async()=>"new tool",navigation.current()),"new tool");
+await assert.rejects(navigation.track(async()=>{},first),/ไม่ได้เปิดอยู่/);
+finishLong("finished in background");assert.equal(await longOperation,"finished in background");
 console.log("Tool lifecycle gate and stale-session tests passed");

@@ -60,3 +60,5 @@ pub fn recognize_png(png: Vec<u8>, language: &str) -> Result<String, String> {
     }
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
+
+pub mod paddle;

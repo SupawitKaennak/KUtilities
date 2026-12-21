@@ -5,4 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+image = "0.25"
 kutilities-core = { path = "../core" }
+paddleocr_rs_onnx = "0.2.8"
+serde.workspace = true

@@ -1,0 +1,55 @@
+/* Semantic status colors and data colors sit above the neutral themes. */
+:root{--chart-cpu:#54cef5;--chart-memory:#88a2ff;--chart-disk:#a9d97c;--chart-network:#fa83b0;--chart-gpu:#da92fc}
+html[data-theme="light"]{--chart-cpu:#087b9c;--chart-memory:#405cca;--chart-disk:#4d7d20;--chart-network:#b7265d;--chart-gpu:#8938a5}
+.tool-card-status{color:#9ee5b5}
+.tool-card-status>span,.mini-tool-status{background:#8cdda5;box-shadow:0 0 7px #7cdf9c80}
+.tool-card-status.shortcut{color:#8fcaff}
+.tool-card-status.shortcut>span,.mini-tool-status.shortcut{background:#76bfff;box-shadow:0 0 6px #76bfff80}
+.tool-card-status.recording{color:#f4919a}
+.tool-card-status.recording>span,.mini-tool-status.recording{background:#f06c79;box-shadow:0 0 7px #f06c7980}
+.tool-card-status.failed{color:#f1a0a8}
+.tool-card-status.failed>span{background:#ed7d88;box-shadow:0 0 7px #ed7d8880}
+html[data-theme="light"] .tool-card-status.running,html[data-theme="light"] .tool-card-status.playing,html[data-theme="light"] .tool-card-status.clicking{color:#267943}
+html[data-theme="light"] .tool-card-status.shortcut{color:#17659c}
+html[data-theme="light"] .tool-card-status.recording,html[data-theme="light"] .tool-card-status.failed{color:#ad3444}
+.mini-tools .mini-tool-stop{color:#dea1ad}
+.mini-tools .mini-tool-stop:hover:not(:disabled){background:#763b4a;color:#fff}
+html[data-theme="light"] .mini-tools .mini-tool-stop{color:#a35568}
+html[data-theme="light"] .mini-tools .mini-tool-stop:hover:not(:disabled){background:#f1d7df;color:#7c2f41}
+.tool-card-stop,.emergency-stop,.mini-controls button.mini-emergency{background:#602e37;border-color:#a9505d;color:#fff}
+.tool-card-stop:hover:not(:disabled),.emergency-stop:hover:not(:disabled),.mini-controls button.mini-emergency:hover{background:#7c3742;border-color:#d57b88}
+.mini-status-error,.background-status-error,.converter-file small.converter-error,.storage-inline-error{color:#f1a0a8}
+.success,.converter-status.done{color:#9de0ad}
+.error,.converter-status.error{color:#f3a2a2}
+html[data-theme="light"] .success,html[data-theme="light"] .converter-status.done{color:#257343}
+html[data-theme="light"] .error,html[data-theme="light"] .converter-status.error,html[data-theme="light"] .background-status-error,html[data-theme="light"] .storage-inline-error{color:#aa3434}
+.converter-status.converting{color:#8fcaff}
+html[data-theme="light"] .converter-status.converting{color:#17659c}
+.converter-engine span{background:#dc9a77}.converter-engine .ready{background:#7fd6a3}
+.disk-status-dot{background:#79d59c}.disk-pulse{background:#76bfff;box-shadow:0 0 0 4px #76bfff25}
+.perf-live{color:#a9e5b8}.perf-live i{background:#8fe7a4;box-shadow:0 0 8px #8fe7a4}
+html[data-theme="light"] .perf-live{color:#267943}.perf-error,.proc-feedback.error{color:#f3a2a2}
+html[data-theme="light"] .perf-error,html[data-theme="light"] .proc-feedback.error{color:#aa3434}
+.proc-feedback:not(.error){color:#9de0ad}html[data-theme="light"] .proc-feedback:not(.error){color:#257343}
+.proc-menu .proc-danger{color:#ffb1b9}html[data-theme="light"] .proc-menu .proc-danger{color:#a52d3d}
+.macro-shortcut-status.enabled{color:#9ee5b5}html[data-theme="light"] .macro-shortcut-status.enabled{color:#267943}
+.macro-trail-move{stroke:#a699e8}.macro-trail-drag{stroke:#ffbd75}.macro-trail-start{fill:#82daa2;stroke:#18251d}.macro-trail-end{fill:#ffcf7e;stroke:#31251c}
+.macro-trail-legend i.move{background:#a699e8}.macro-trail-legend i.drag{background:#ffbd75}
+.perf-legend{color:var(--chart-network)}.diskperf-legend{color:var(--chart-disk)}
+.perf-composition>div{border-color:var(--chart-memory)}.perf-composition i{background:var(--chart-memory);opacity:.4;border-right-color:var(--chart-memory)}
+
+.status-dot{background:#91e6b0;box-shadow:0 0 10px #91e6b077}
+.storage-warning,.converter-alert{color:#e2c58e;border-color:#9b7641}
+.storage-warning svg{color:#e9c387}
+html[data-theme="light"] .storage-warning,html[data-theme="light"] .converter-alert{color:#725629;border-color:#c4a66c}
+.disk-error,.zones-error{color:#f0aaaa;border-color:#a9505d}
+.zones-success{color:#9de0ad;border-color:#4b8d62}
+html[data-theme="light"] .disk-error,html[data-theme="light"] .zones-error{color:#a52d3d}
+html[data-theme="light"] .zones-success{color:#257343}
+html[data-theme="light"] .tool-card-status>span,html[data-theme="light"] .mini-tool-status{background:#27874a;box-shadow:0 0 6px #27874a66}
+html[data-theme="light"] .tool-card-status.shortcut>span,html[data-theme="light"] .mini-tool-status.shortcut{background:#1979b8;box-shadow:0 0 6px #1979b866}
+html[data-theme="light"] .tool-card-status.recording>span,html[data-theme="light"] .mini-tool-status.recording,html[data-theme="light"] .tool-card-status.failed>span{background:#cf3b4c;box-shadow:0 0 6px #cf3b4c66}
+html[data-theme="light"] .perf-live i{background:#27874a;box-shadow:0 0 6px #27874a66}
+
+:root{--status-available:#71c795;--status-missing:#e6a563}
+html[data-theme="light"]{--status-available:#257343;--status-missing:#725629}

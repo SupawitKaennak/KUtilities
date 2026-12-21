@@ -21,7 +21,7 @@ mod windows {
         Foundation::{CloseHandle, FILETIME, HANDLE, WAIT_OBJECT_0, WAIT_TIMEOUT},
         System::Threading::{
             GetCurrentProcessId, GetPriorityClass, GetProcessTimes, OpenProcess, SetPriorityClass,
-            WaitForSingleObject, GetProcessAffinityMask, GetActiveProcessorGroupCount, QueryFullProcessImageNameW, ABOVE_NORMAL_PRIORITY_CLASS, BELOW_NORMAL_PRIORITY_CLASS,
+            WaitForSingleObject, GetProcessAffinityMask, GetActiveProcessorGroupCount, QueryFullProcessImageNameW, GetProcessIoCounters, IO_COUNTERS, IsProcessCritical, TerminateProcess, PROCESS_TERMINATE, ABOVE_NORMAL_PRIORITY_CLASS, BELOW_NORMAL_PRIORITY_CLASS,
             HIGH_PRIORITY_CLASS, IDLE_PRIORITY_CLASS, NORMAL_PRIORITY_CLASS,
             PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_INFORMATION, PROCESS_SYNCHRONIZE,
             REALTIME_PRIORITY_CLASS,
@@ -70,6 +70,8 @@ mod windows {
         if time / 10_000_000 < 11_644_473_600 || time / 10_000_000 - 11_644_473_600 != expected_start { return result; }
         let ticks = |v: FILETIME| ((v.dwHighDateTime as u64) << 32) | v.dwLowDateTime as u64;
         result.cpu_time_ms = Some(ticks(kernel).saturating_add(ticks(user)) / 10_000);
+        let mut io = IO_COUNTERS::default();
+        result.io_available = unsafe { GetProcessIoCounters(handle.0, &mut io) } != 0;
         result.creation_time = Some(time.to_string());
         result.priority = label(unsafe { GetPriorityClass(handle.0) }).map(str::to_owned);
         // A process-wide affinity mask cannot represent all groups on larger systems.
@@ -95,6 +97,18 @@ mod windows {
         }
         buffer.truncate(length as usize);
         Ok(std::path::PathBuf::from(std::ffi::OsString::from_wide(&buffer)))
+    }
+    pub fn terminate_process(pid:u32, token:&str)->Result<(),String>{
+        if pid<=4 || pid==unsafe{GetCurrentProcessId()} {return Err("ไม่สามารถปิดโปรเซสระบบหรือ KUtilities".into());}
+        let expected=token.parse::<u64>().map_err(|_|"ข้อมูลโปรเซสไม่ถูกต้อง")?;
+        let handle=open(pid,PROCESS_QUERY_LIMITED_INFORMATION|PROCESS_TERMINATE|PROCESS_SYNCHRONIZE)?;
+        if creation(handle.0)?!=expected{return Err("โปรเซสเปลี่ยนหรือปิดไปแล้ว กรุณาเลือกใหม่".into());}
+        if unsafe{WaitForSingleObject(handle.0,0)}!=WAIT_TIMEOUT{return Err("โปรเซสนี้ไม่ได้ทำงานแล้ว".into());}
+        let mut critical=0;
+        if unsafe{IsProcessCritical(handle.0,&mut critical)}==0 {return Err(format!("ตรวจสอบโปรเซสสำคัญไม่สำเร็จ: {}",std::io::Error::last_os_error()));}
+        if critical!=0{return Err("ไม่สามารถปิดโปรเซสสำคัญของระบบ".into());}
+        if unsafe{TerminateProcess(handle.0,1)}==0{return Err(format!("ปิดโปรเซสไม่สำเร็จ: {}",std::io::Error::last_os_error()));}
+        Ok(())
     }
     struct ActiveBoost { handle: OwnedHandle, info: BoostInfo, original: u32, applied: u32 }
     #[derive(Default)]
@@ -173,10 +187,12 @@ mod windows {
     impl Drop for BoostManager { fn drop(&mut self) { let _ = self.stop(); } }
 }
 #[cfg(windows)]
-pub use windows::{executable_path, inspect_details, inspect_process, BoostManager};
+pub use windows::{executable_path, inspect_details, inspect_process, terminate_process, BoostManager};
 
 #[derive(Default)]
-pub struct ProcessInspection { pub creation_time: Option<String>, pub priority: Option<String>, pub cpu_time_ms: Option<u64>, pub affinity: Option<String> }
+pub struct ProcessInspection { pub creation_time: Option<String>, pub priority: Option<String>, pub cpu_time_ms: Option<u64>, pub affinity: Option<String>, pub io_available: bool }
+#[cfg(not(windows))]
+pub fn terminate_process(_pid:u32,_token:&str)->Result<(),String>{Err("Windows only".into())}
 #[cfg(not(windows))]
 pub fn inspect_details(_pid:u32, _started:u64)->ProcessInspection { ProcessInspection::default() }
 #[cfg(not(windows))]
@@ -208,6 +224,17 @@ mod tests {
         assert_ne!(unsafe {GetProcessTimes(h,&mut created,&mut exited,&mut kernel,&mut user)},0);
         let value = ((created.dwHighDateTime as u64)<<32)|created.dwLowDateTime as u64;
         (value.to_string(),unsafe {GetPriorityClass(h)},h as isize)
+    }
+    #[test]
+    fn terminate_requires_matching_identity_and_rejects_self() {
+        assert!(super::terminate_process(std::process::id(), "1").is_err());
+        let child=Command::new("powershell.exe").args(["-NoProfile","-NonInteractive","-Command","Start-Sleep -Seconds 30"]).creation_flags(0x08000000).spawn().unwrap();
+        let mut child=ChildGuard(child);let pid=child.0.id();let (token,_,raw)=identity(pid);
+        unsafe { CloseHandle(raw as *mut std::ffi::c_void); }
+        assert!(super::terminate_process(pid,"1").is_err());
+        assert!(child.0.try_wait().unwrap().is_none());
+        super::terminate_process(pid,&token).unwrap();
+        assert!(!child.0.wait().unwrap().success());
     }
     #[test]
     fn boost_restores_child_and_respects_external_changes() {

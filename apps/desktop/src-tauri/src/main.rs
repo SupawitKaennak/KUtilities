@@ -13,6 +13,7 @@ mod background;
 mod basic;
 mod disk;
 mod monitor;
+mod process_icon;
 
 fn main() {
     tauri::Builder::default()
@@ -22,6 +23,8 @@ fn main() {
         .manage(disk::DiskManager::default())
         .manage(std::sync::Arc::new(storage::windows_cleanup::Manager::default()))
         .manage(std::sync::Arc::new(storage::winfr::Manager::default()))
+        .manage(std::sync::Arc::new(utilities::sdxl::SdxlManager::default()))
+        .manage(std::sync::Arc::new(utilities::dependencies::DependencyManager::default()))
         .manage(std::sync::Arc::new(kutilities_file_tools::temp_clean::Manager::default()))
         .manage(std::sync::Arc::new(kutilities_media_converter::universal::Manager::default()))
         .manage(kutilities_system_monitor::boost::BoostManager::default())
@@ -57,6 +60,9 @@ fn main() {
             storage::winfr::winfr_start,
             storage::winfr::winfr_cancel,
             monitor::system_snapshot,
+            monitor::process_terminate,
+            process_icon::process_icon,
+            monitor::performance_snapshot,
             monitor::monitor_boost_start,
             monitor::monitor_set_priority,
             monitor::monitor_open_location,
@@ -106,6 +112,15 @@ fn main() {
             utilities::windows::workspace_load,
             utilities::ocr::ocr_image,
             utilities::ocr::ocr_clipboard,
+            utilities::ocr::paddle_ocr,
+            utilities::ocr::paddle_models_status,
+            utilities::ocr::ocr_clipboard_png,
+            utilities::ocr::ocr_clipboard_sequence,
+            utilities::ocr::ocr_capture_status,
+            utilities::ocr::translate_google,
+            utilities::sdxl::sdxl_status,
+            utilities::sdxl::sdxl_start,
+            utilities::sdxl::sdxl_inpaint,
             utilities::converter::converter_engines,
             utilities::converter::converter_start,
             utilities::converter::converter_status,
@@ -120,6 +135,9 @@ fn main() {
             utilities::files::search_files,
             utilities::files::inspect_files,
             utilities::files::open_path,
+            utilities::files::third_party_credits,
+            utilities::dependencies::dependency_install,
+            utilities::dependencies::dependency_status,
             utilities::dialogs::choose_path,
             hotkey::set_launcher_hotkey,
             utilities::clipboard::clipboard_history_capture,

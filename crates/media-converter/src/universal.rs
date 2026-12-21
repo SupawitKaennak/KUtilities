@@ -40,7 +40,7 @@ pub struct Manager {
     snapshot: Arc<Mutex<Snapshot>>,
 }
 fn ffmpeg() -> Option<PathBuf> {
-    kutilities_core::find_executable("ffmpeg.exe", &[])
+    { let extras=std::env::var_os("LOCALAPPDATA").map(PathBuf::from).map(|p|p.join("Microsoft/WinGet/Links/ffmpeg.exe")).into_iter().collect::<Vec<_>>(); kutilities_core::find_executable("ffmpeg.exe", &extras) }
 }
 fn office() -> Option<PathBuf> {
     let mut extras = Vec::new();

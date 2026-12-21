@@ -1,0 +1,26 @@
+# Third-party credits and licenses
+
+KUtilities includes or can download the components below. Their authors retain their respective copyrights. License terms and model usage restrictions are set by the original publishers; see the upstream license and notices before redistribution. Separately installed software and models may include additional dependencies.
+
+| Component | Author / source | License or terms |
+| --- | --- | --- |
+| Tauri, Rust `windows` / `windows-sys`, Serde, image, Rayon, arboard | [Tauri](https://github.com/tauri-apps/tauri), [Rust project and respective contributors](https://crates.io/) | MIT OR Apache-2.0, subject to each package's published terms |
+| Tokio | [Tokio contributors](https://github.com/tokio-rs/tokio) | MIT |
+| React, Vite, Tailwind CSS | [React](https://github.com/facebook/react), [Vite](https://github.com/vitejs/vite), [Tailwind CSS](https://github.com/tailwindlabs/tailwindcss) | MIT |
+| lucide-react | [Lucide contributors](https://github.com/lucide-icons/lucide) | ISC |
+| TypeScript | [Microsoft](https://github.com/microsoft/TypeScript) | Apache-2.0 |
+| SQLite | [SQLite authors](https://sqlite.org/copyright.html) | Public domain; see the source for details |
+| PaddleOCR PP-OCRv5 detection, multilingual and Thai ONNX models and dictionaries | [PaddlePaddle / PaddleOCR authors](https://github.com/PaddlePaddle/PaddleOCR), [detector](https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_det_onnx), [recognizer](https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_rec_onnx), [Thai recognizer](https://huggingface.co/PaddlePaddle/th_PP-OCRv5_mobile_rec_onnx) | Apache-2.0 |
+| paddleocr_rs_onnx | [Craun718 / PaddleOCR-rs](https://github.com/Craun718/PaddleOCR-rs) | MIT |
+| ONNX Runtime, ort | [Microsoft / ONNX Runtime](https://github.com/microsoft/onnxruntime), [ort](https://github.com/pykeio/ort) | ONNX Runtime: MIT; ort: MIT OR Apache-2.0 |
+| SDXL Inpainting 0.1 | [Diffusers / Stability AI](https://huggingface.co/diffusers/stable-diffusion-xl-1.0-inpainting-0.1) | CreativeML Open RAIL++-M; model card includes additional usage restrictions |
+| PyTorch, Diffusers, Transformers, Accelerate, Hugging Face Hub, Pillow | [PyTorch](https://github.com/pytorch/pytorch), [Hugging Face](https://github.com/huggingface), [Pillow](https://github.com/python-pillow/Pillow) | PyTorch BSD-3-Clause; Diffusers, Transformers, Accelerate, Hub Apache-2.0; Pillow 13.0.0 MIT-CMU (check the installed version) |
+| Python | [Python Software Foundation](https://www.python.org/psf/license/) | PSF-2.0 |
+| FFmpeg Essentials build, downloaded on request | [FFmpeg](https://ffmpeg.org/), [Gyan Doshi builds](https://www.gyan.dev/ffmpeg/builds/) | Gyan Essentials build: GPL-3.0; see its bundled license and source |
+| LibreOffice, downloaded on request | [The Document Foundation](https://www.libreoffice.org/about-us/licenses/) | MPL-2.0 and other applicable licenses |
+| Ollama, downloaded on request | [Ollama](https://github.com/ollama/ollama) | MIT; downloaded AI models have their own separate terms |
+| Windows Package Manager / App Installer, Windows File Recovery | [Microsoft](https://github.com/microsoft/winget-cli) | WinGet CLI MIT; App Installer and Windows File Recovery subject to Microsoft / Store terms |
+| NVIDIA display drivers and CUDA components | [NVIDIA](https://www.nvidia.com/en-us/agreements/) | NVIDIA proprietary licenses; installed separately |
+| Google Translate | [Google](https://translate.google.com/) | External service and applicable Google terms; not bundled software. OCR text is transmitted for translation. |
+
+The dependency inventory in [THIRD_PARTY_DEPENDENCIES.md](THIRD_PARTY_DEPENDENCIES.md) is generated from the Rust and npm lockfiles and includes build-time and platform-specific packages, some of which may not ship in a given build. Installed Python/runtime packages can vary; review the packages' own `LICENSE`/`NOTICE` files. License expressions are upstream metadata, not a legal determination. Standard texts: [MIT](https://spdx.org/licenses/MIT.html), [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0), [BSD-3-Clause](https://spdx.org/licenses/BSD-3-Clause.html), [GPL-3.0](https://www.gnu.org/licenses/gpl-3.0.html), [MPL-2.0](https://www.mozilla.org/en-US/MPL/2.0/).

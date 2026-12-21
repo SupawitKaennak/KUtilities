@@ -25,6 +25,12 @@ const roadmap: Partial<Record<ToolId, string[]>> = {
   network:["วิเคราะห์การเชื่อมต่อและเครือข่าย"],
   ai:["ผู้ช่วย AI และโมเดลแบบออฟไลน์"],
 };
+function withTimeout<T>(operation:Promise<T>, milliseconds:number):Promise<T> {
+  return new Promise((resolve,reject)=>{
+    const timer=setTimeout(()=>reject(new Error(t("การดำเนินการใช้เวลานานเกินไป กรุณาลองอีกครั้ง"))),milliseconds);
+    operation.then(value=>{clearTimeout(timer);resolve(value)},error=>{clearTimeout(timer);reject(error)});
+  });
+}
 export default function App() {
   usePreferences();
   const background=useBackground();
@@ -54,18 +60,28 @@ export default function App() {
     if (!toolGate.begin()) return;
     transitionRef.current = true; setTransitioning(true);
     try {
-      await toolGate.settle();
-      if (exitRequested.current && isTauri()) await stopAllBackground();
-      if (previous && !next && !exitRequested.current && barRef.current && isTauri())
-        await rawInvoke("window_display_mode", {mode:barRef.current,pinned:pinnedRef.current,itemCount:tools.length});
       // Unmount the old tool while its gate is still closed, then mount the next one.
       flushSync(() => { activeRef.current = null; setActive(null); });
       toolGate.end(true);
-      if (exitRequested.current) { if (isTauri()) await rawInvoke("exit_after_cleanup"); return; }
+      if (exitRequested.current) {
+        // Finish outstanding native calls before final cleanup so they cannot
+        // restart automation after it has been stopped. Do not wait forever.
+        await withTimeout(toolGate.settle(), 5000);
+        if (isTauri()) {
+          await withTimeout(stopAllBackground(), 5000);
+          await withTimeout(rawInvoke("exit_after_cleanup"), 5000);
+        }
+        return;
+      }
       if (next) { activeRef.current = next; setActive(next); setError(""); }
+      else if (previous && barRef.current && isTauri())
+        await withTimeout(rawInvoke("window_display_mode", {mode:barRef.current,pinned:pinnedRef.current,itemCount:tools.length}), 5000);
     } catch (e) {
       exitRequested.current = false; setError(t("หยุดเครื่องมือไม่สำเร็จ: {0}", String(e)));
-    } finally { toolGate.end(); transitionRef.current = false; setTransitioning(false); }
+    } finally {
+      toolGate.end(); transitionRef.current = false; setTransitioning(false);
+      if (exitRequested.current && !exit) void navigate(null, true);
+    }
   };
   const open = (id: ToolId) => { setStorageDrive(""); void navigate(id); };
   const changeBar = async (mode: "vertical" | "horizontal" | null) => {
@@ -114,7 +130,6 @@ export default function App() {
     return()=>{disposed=true;remove?.();};
   }, []);
   const activeStop = active&&background.stopping.has(active)?<div className="background-stop-shield" role="status"><div>{t("กำลังหยุด…")}</div></div>:null;
-  const transitionNotice = transitioning ? <div className="tool-transition" role="status"><div>{t("กำลังหยุดเครื่องมือและรอให้งานที่เริ่มไว้เสร็จ…")}</div></div> : null;
   const dragBar = (event: React.MouseEvent<HTMLElement>) => {
     if (!isTauri() || event.button !== 0 || event.detail > 1 || barBusyRef.current || transitionRef.current) return;
     const target = event.target;
@@ -133,10 +148,11 @@ export default function App() {
     if(!(target instanceof Element)||target.closest("button, input, select, textarea, a"))return;
     event.preventDefault();void getCurrentWindow().startDragging().catch(e=>setError(t("ลากหน้าต่างไม่สำเร็จ: {0}",String(e))));
   };
-  if (barMode && !active) return <MiniToolbar barMode={barMode} barBusy={barBusy} transitioning={transitioning} pinned={pinned} error={error} setError={setError} onOpenFromBar={openFromBar} onChangeBar={changeBar} onTogglePin={togglePin} onDragBar={dragBar} transitionNotice={transitionNotice} tooltip={tooltip} background={background}/>;
-  return <main className={`min-h-screen bg-[#0b0b0d] text-[#f4f4f5] ${barMode?"mini-popup":""}`}>
+  if (barMode && !active) return <MiniToolbar barMode={barMode} barBusy={barBusy} transitioning={transitioning} pinned={pinned} error={error} setError={setError} onOpenFromBar={openFromBar} onChangeBar={changeBar} onTogglePin={togglePin} onDragBar={dragBar} tooltip={tooltip} background={background}/>;
+  return <main className={`min-h-screen bg-[#0b0b0b] text-[#f4f4f4] ${barMode?"mini-popup":""}`}>
     <HomeDashboard transitioning={transitioning} barBusy={barBusy} onOpen={open} onChangeBar={changeBar} background={background}/>
-    {transitionNotice}{activeStop}
+    {activeStop}
+    {!selected && error && <div className="feedback error" role="alert">{error}</div>}
     {selected && <ToolDialog selected={selected} active={active} onClose={()=>void navigate(null)} onDragPopup={dragPopup}>
       <div className="pt-5">
         <ToolContent id={selected.id} drive={storageDrive} onClose={()=>void navigate(null)} onOpen={open} onStorage={(tool,drive)=>{setStorageDrive(drive);void navigate(tool)}}/>

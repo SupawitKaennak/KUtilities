@@ -11,6 +11,8 @@ pub(crate) struct BackgroundStatus {
 }
 #[tauri::command]
 pub(crate) fn background_status(
+    sdxl: tauri::State<'_, std::sync::Arc<crate::utilities::sdxl::SdxlManager>>,
+    dependencies: tauri::State<'_, std::sync::Arc<crate::utilities::dependencies::DependencyManager>>,
     automation: tauri::State<'_, std::sync::Arc<kutilities_automation::Automation>>,
     clicker: tauri::State<'_, clicker_hotkey::ClickerHotkey>,
     macros: tauri::State<'_, macro_hotkeys::MacroHotkeys>,
@@ -24,13 +26,15 @@ pub(crate) fn background_status(
     watcher: tauri::State<'_, clipboard_watch::ClipboardWatcher>,
     ai: tauri::State<'_, std::sync::Arc<kutilities_ai_assistant::LocalServer>>,
 ) -> Result<BackgroundStatus, String> {
-    let mut activities = Vec::new();
+    let mut activities: Vec<String> = Vec::new();
     match automation.status().mode {
         "clicking" => activities.push("Auto Clicker".into()),
         "recording" => activities.push("Mouse Recorder".into()),
         "playing" => activities.push("Macro".into()),
         _ => {}
     }
+    if sdxl.running()? { activities.push("OCR & Translate".into()); }
+    for owner in dependencies.active() {let label=match owner.as_str(){"ocr"=>"OCR & Translate","media"=>"File Converter","clipboard"=>"Clipboard","ai"=>"AI Assistant","recovery"=>"File Recovery","monitor"=>"NVIDIA setup",_=>continue};if !activities.iter().any(|activity|activity==label){activities.push(label.into());}}
     if disks.is_running()? { activities.push("Disk Analyzer".into()); }
     if converter.snapshot()?.running { activities.push("File Converter".into()); }
     if ["scanning", "deleting"].contains(&cleaner.snapshot()?.stage.as_str()) || ["scanning", "cleaning", "refreshing"].contains(&windows_cleaner.status()?.stage.as_str()) { activities.push("Disk Cleanup".into()); }
@@ -85,7 +89,7 @@ async fn cleanup_tool(
                 .await
                 .map_err(|e| e.to_string())??;
         }
-        "clipboard" | "capture" | "files" | "windows" | "ocr" | "media" | "network" | "clean" | "recovery" => {
+        "clipboard" | "capture" | "files" | "windows" | "ocr" | "media" | "network" | "clean" | "recovery" | "gpu-driver" => {
         }
         _ => return Err("Unknown tool".into()),
     }
@@ -94,6 +98,8 @@ async fn cleanup_tool(
 #[tauri::command]
 pub(crate) async fn deactivate_tool(
     tool: String,
+    sdxl: tauri::State<'_, std::sync::Arc<crate::utilities::sdxl::SdxlManager>>,
+    dependencies: tauri::State<'_, std::sync::Arc<crate::utilities::dependencies::DependencyManager>>,
     launcher: tauri::State<'_, hotkey::Hotkey>,
     clicker: tauri::State<'_, clicker_hotkey::ClickerHotkey>,
     macros: tauri::State<'_, macro_hotkeys::MacroHotkeys>,
@@ -107,6 +113,8 @@ pub(crate) async fn deactivate_tool(
     windows_cleaner: tauri::State<'_, std::sync::Arc<windows_cleanup::Manager>>,
     watcher: tauri::State<'_, clipboard_watch::ClipboardWatcher>,
 ) -> Result<(), String> {
+    if tool=="gpu-driver" { dependencies.stop("monitor")?; } else if tool!="monitor" { dependencies.stop(&tool)?; }
+    if tool == "ocr" { sdxl.stop()?; }
     if tool == "clipboard" { watcher.stop()?; }
     if tool == "media" {
         let converter = converter.inner().clone();

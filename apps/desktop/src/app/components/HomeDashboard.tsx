@@ -1,3 +1,4 @@
+import { ThirdPartyCredits } from "../../shared/dependencies/ThirdPartyCredits";
 import { Box, PanelTop, Sparkles } from "lucide-react";
 import { t } from "../../shared/preferences/preference-store";
 import { PreferencesControls } from "../../shared/preferences/preferences";
@@ -17,6 +18,6 @@ export function HomeDashboard({transitioning,barBusy,onOpen,onChangeBar,backgrou
       <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
         {tools.map(tool => {const status=toolActivity(background.state,tool.id);const failure=background.stopErrors[tool.id];const stopping=background.stopping.has(tool.id);const label=stopping?t("กำลังหยุด…"):failure?t("หยุดไม่สำเร็จ"):status?t(activityLabel(status.kind)):"";const detail=failure|| (status?`${label}: ${status.details.join(", ")}`:label);return <div key={tool.id} className={`tool-card group text-left ${status||failure||stopping?"has-status":""}`}>{label&&<span className={`tool-card-status ${failure?"failed":status?.kind??"running"}`} title={detail}><span aria-hidden="true"/>{label}</span>}<button className="tool-card-open" disabled={stopping} onClick={() => onOpen(tool.id)} title={detail||undefined} aria-label={`${tool.name}${tool.ready ? "" : t(" (อยู่ระหว่างพัฒนา)")}${detail?` · ${detail}`:""}`}><div className="flex items-start justify-between"><div className="tool-icon"><tool.icon size={20} strokeWidth={1.7}/></div>{!tool.ready && <span className="soon">SOON</span>}{tool.ready && <span className="card-arrow">↗</span>}</div><div className="mt-4 text-sm font-semibold text-zinc-100">{tool.name}</div><div className="mt-1 text-xs text-zinc-500">{t(tool.description)}</div></button>{(status||failure||stopping)&&<button className="tool-card-stop" disabled={stopping} onClick={()=>void background.stop(tool.id)} title={failure||t("หยุด {0}",tool.name)} aria-label={t("หยุด {0}",tool.name)}><span className="mini-stop-icon"/>{stopping?t("กำลังหยุด…"):t("หยุด")}</button>}{failure&&<span className="sr-only" role="alert">{failure}</span>}</div>})}
       </div>
-      <footer className="mt-8 flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.07] pt-5 text-xs text-zinc-600"><span>{t("สร้างด้วย Rust + Tauri")}</span><span>v0.1.0 · Made for Windows</span></footer>
+      <ThirdPartyCredits/><footer className="mt-8 flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.07] pt-5 text-xs text-zinc-600"><span>{t("สร้างด้วย Rust + Tauri")}</span><span>v0.1.0 · Made for Windows</span></footer>
     </div>;
 }

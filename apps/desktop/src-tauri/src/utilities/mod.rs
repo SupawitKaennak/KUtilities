@@ -7,3 +7,7 @@ pub mod files;
 pub mod dialogs;
 pub mod clipboard;
 pub mod converter;
+
+pub mod sdxl;
+
+pub mod dependencies;
