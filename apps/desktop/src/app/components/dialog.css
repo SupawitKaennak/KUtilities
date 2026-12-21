@@ -1,0 +1,14 @@
+/* Larger tools use the same modal shell, with room for tables and charts. */
+.workspace-dialog{width:min(100%,1450px)}
+.workspace-dialog .monitor-screen,.workspace-dialog .disk-screen,.workspace-dialog .zones-screen{min-height:0;background:transparent}
+.workspace-dialog .monitor-header,.workspace-dialog .disk-header,.workspace-dialog .zones-header{display:none}
+.workspace-dialog .monitor-content,.workspace-dialog .disk-content,.workspace-dialog .zones-content,.workspace-dialog .converter-content,.workspace-dialog .storage-content{padding:4px 0 18px}
+@media(max-width:640px){.workspace-dialog{padding:18px}.workspace-dialog .monitor-content,.workspace-dialog .disk-content,.workspace-dialog .zones-content,.workspace-dialog .converter-content,.workspace-dialog .storage-content{padding:0 0 14px}}
+
+/* A tool opened from the mini bar occupies its own compact window. */
+.mini-popup .shell{display:none}
+.mini-popup .overlay{padding:0;background:transparent}
+.mini-popup .dialog,.mini-popup .macro-dialog,.mini-popup .workspace-dialog{width:100%;height:100%;max-height:100vh;border-radius:10px}
+.mini-popup .popup-titlebar{cursor:grab;user-select:none}
+.mini-popup .popup-titlebar:active{cursor:grabbing}
+

@@ -1,8 +1,8 @@
-use kutilities_automation::{Automation, RecordingOptions};
-use serde::Deserialize;
+use kutilities_automation::{Automation, KeyPattern, RecordingOptions};
+use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex};
 
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub struct Shortcut {
     pub key: u32,
     pub modifiers: u32,
@@ -15,7 +15,7 @@ impl Shortcut {
                     && self.modifiers != 0))
     }
 }
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub struct MacroShortcutKeys {
     pub record: Shortcut,
     pub stop: Shortcut,
@@ -53,7 +53,11 @@ pub struct MacroShortcutParams {
 }
 impl MacroShortcutParams {
     fn validate(&self) -> Result<(), String> {
-        self.options.validate()?;
+        // Playback shortcuts remain available when mouse recording is disabled.
+        if !self.options.keys.is_empty() || self.options.mouse_left || self.options.mouse_right
+            || self.options.mouse_middle || self.options.mouse_move {
+            self.options.validate()?;
+        }
         if !(1..=100).contains(&self.repeats) || self.delay_ms > 60_000 {
             return Err("จำนวนรอบหรือช่วงพักไม่ถูกต้อง".into());
         }
@@ -66,14 +70,45 @@ struct Listener {
     keys: MacroShortcutKeys,
     handle: std::thread::JoinHandle<()>,
 }
+#[derive(Clone, Deserialize)]
+pub struct PatternBinding { pub shortcut: Shortcut, pub pattern: KeyPattern }
+#[cfg(windows)]
+struct PatternListener {
+    id: u32,
+    bindings: Vec<PatternBinding>,
+    handle: std::thread::JoinHandle<()>,
+}
+fn validate_pattern_bindings(bindings: &[PatternBinding], reserved: &[u8]) -> Result<(), String> {
+    if bindings.is_empty() || bindings.len() > 100 { return Err("เลือกปุ่มลัด Pattern อย่างน้อยหนึ่งชุด (สูงสุด 100 ชุด)".into()); }
+    for (index, binding) in bindings.iter().enumerate() {
+        if !binding.shortcut.valid() || bindings[..index].iter().any(|item| item.shortcut == binding.shortcut) {
+            return Err("ปุ่มลัด Pattern ต้องไม่ซ้ำกัน และตัวอักษรหรือตัวเลขต้องใช้ Ctrl, Shift หรือ Alt".into());
+        }
+        Automation::validate_key_pattern(&binding.pattern)?;
+        if binding.pattern.keys.iter().any(|key| reserved.contains(key)) {
+            return Err("Pattern มีปุ่มที่ใช้เป็นปุ่มลัด Macro กรุณาเปลี่ยนปุ่มก่อน".into());
+        }
+        if binding.pattern.keys.iter().any(|key| bindings.iter().any(|item| item.shortcut.key == *key as u32)) {
+            return Err("Pattern มีปุ่มเดียวกับปุ่มลัด Pattern กรุณาเปลี่ยนปุ่มลัดหรือปุ่มใน Pattern".into());
+        }
+    }
+    Ok(())
+}
 #[derive(Default)]
 pub struct MacroHotkeys {
     #[cfg(windows)]
     listener: Mutex<Option<Listener>>,
     #[cfg(windows)]
+    patterns: Mutex<Option<PatternListener>>,
+    pattern_reserved: Arc<Mutex<Vec<u8>>>,
+    #[cfg(windows)]
     params: Arc<Mutex<Option<MacroShortcutParams>>>,
 }
 impl MacroHotkeys {
+    pub fn patterns_enabled(&self) -> Result<bool, String> {
+        #[cfg(windows)] { return self.patterns.lock().map(|v| v.is_some()).map_err(|e| e.to_string()); }
+        #[cfg(not(windows))] { Ok(false) }
+    }
     pub fn active_keys(&self) -> Result<Option<MacroShortcutKeys>, String> {
         #[cfg(windows)]
         {
@@ -100,6 +135,37 @@ impl MacroHotkeys {
             if automation.contains_any_key(&keys.as_bytes())? {
                 return Err("Macro นี้มีปุ่มที่ใช้เป็นปุ่มลัด กรุณาเปลี่ยนหรือปิดปุ่มลัดก่อนเล่น".into());
             }
+        }
+        let reserved = self.pattern_reserved.lock().map_err(|e| e.to_string())?;
+        if automation.contains_any_key(&reserved)? {
+            return Err("Macro มีปุ่มที่ใช้เป็นปุ่มลัด Pattern กรุณาปิดหรือเปลี่ยนปุ่มลัดก่อนเล่น".into());
+        }
+        Ok(())
+    }
+    pub fn disable_all(&self) -> Result<(), String> {
+        self.disable_patterns()?;
+        self.disable()
+    }
+    pub fn disable_patterns(&self) -> Result<(), String> {
+        #[cfg(windows)]
+        {
+            use windows_sys::Win32::UI::WindowsAndMessaging::{PostThreadMessageW, WM_QUIT};
+            let mut slot = self.patterns.lock().map_err(|e| e.to_string())?;
+            if let Some(listener) = slot.as_ref() {
+                if unsafe { PostThreadMessageW(listener.id, WM_QUIT, 0, 0) } == 0 {
+                    return Err("ไม่สามารถปิดปุ่มลัด Pattern".into());
+                }
+                slot.take().unwrap().handle.join().map_err(|_| "ปิดปุ่มลัด Pattern ไม่สำเร็จ".to_string())?;
+            }
+        }
+        self.pattern_reserved.lock().map_err(|e| e.to_string())?.clear();
+        Ok(())
+    }
+    #[cfg(windows)]
+    fn validate_macro_against_patterns(&self, keys: MacroShortcutKeys) -> Result<(), String> {
+        let slot = self.patterns.lock().map_err(|e| e.to_string())?;
+        if let Some(listener) = slot.as_ref() {
+            validate_pattern_bindings(&listener.bindings, &keys.as_bytes())?;
         }
         Ok(())
     }
@@ -177,10 +243,77 @@ fn start_listener<F: FnMut(usize) + Send + 'static>(
         .map_err(|e| e.to_string())??;
     Ok((id, handle))
 }
+#[cfg(windows)]
+fn start_pattern_listener(bindings: Vec<PatternBinding>, automation: Arc<Automation>) -> Result<(u32, std::thread::JoinHandle<()>), String> {
+    use windows_sys::Win32::{System::Threading::GetCurrentThreadId, UI::{
+        Input::KeyboardAndMouse::{RegisterHotKey, UnregisterHotKey, MOD_NOREPEAT},
+        WindowsAndMessaging::{GetMessageW, MSG, WM_HOTKEY},
+    }};
+    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    let handle = std::thread::spawn(move || unsafe {
+        let mut registered = 0;
+        for (index, item) in bindings.iter().enumerate() {
+            let key = item.shortcut;
+            if RegisterHotKey(std::ptr::null_mut(), (index+1) as i32, MOD_NOREPEAT | key.modifiers, key.key) == 0 {
+                for id in 1..=registered { UnregisterHotKey(std::ptr::null_mut(), id); }
+                let _ = tx.send(Err(format!("ปุ่มลัด Pattern หมายเลข {} ถูกใช้โดยโปรแกรมอื่น หรือ Windows ไม่อนุญาต", index+1)));
+                return;
+            }
+            registered += 1;
+        }
+        if tx.send(Ok(GetCurrentThreadId())).is_err() {
+            for id in 1..=registered { UnregisterHotKey(std::ptr::null_mut(), id); }
+            return;
+        }
+        let mut msg = MSG::default();
+        while GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) > 0 {
+            if msg.message == WM_HOTKEY && (1..=bindings.len()).contains(&msg.wParam) {
+                let item = &bindings[msg.wParam - 1];
+                if automation.status().mode == "idle" {
+                    let key = item.shortcut;
+                    let mut trigger = vec![key.key as i32];
+                    if key.modifiers & 1 != 0 { trigger.push(18); }
+                    if key.modifiers & 2 != 0 { trigger.push(17); }
+                    if key.modifiers & 4 != 0 { trigger.push(16); }
+                    if let Err(error) = automation.start_pattern_shortcut(&item.pattern, trigger) { automation.set_error(Some(error)); }
+                }
+            }
+        }
+        for id in 1..=registered { UnregisterHotKey(std::ptr::null_mut(), id); }
+    });
+    let id = rx.recv_timeout(std::time::Duration::from_secs(3)).map_err(|e| e.to_string())??;
+    Ok((id,handle))
+}
+#[tauri::command]
+pub fn enable_pattern_shortcuts(
+    bindings: Vec<PatternBinding>, state: tauri::State<'_, MacroHotkeys>,
+    automation: tauri::State<'_, Arc<Automation>>,
+) -> Result<(), String> {
+    let reserved = state.active_keys()?.map(|keys| keys.as_bytes().to_vec()).unwrap_or_default();
+    validate_pattern_bindings(&bindings, &reserved)?;
+    if automation.status().mode != "idle" { return Err("กรุณาหยุดการทำงานก่อนตั้งปุ่มลัด".into()); }
+    #[cfg(windows)]
+    {
+        let mut slot = state.patterns.lock().map_err(|e| e.to_string())?;
+        if slot.is_some() { return Err("กรุณาปิดปุ่มลัด Pattern ก่อนเปลี่ยน".into()); }
+        let mut reserved = state.pattern_reserved.lock().map_err(|e| e.to_string())?;
+        let (id,handle) = start_pattern_listener(bindings.clone(), Arc::clone(&automation))?;
+        *reserved = bindings.iter().map(|b| b.shortcut.key as u8).collect();
+        *slot = Some(PatternListener {id,bindings,handle});
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    { Err("Windows only".into()) }
+}
+#[tauri::command]
+pub fn disable_pattern_shortcuts(state: tauri::State<'_, MacroHotkeys>) -> Result<(), String> {
+    state.disable_patterns()
+}
 fn dispatch_macro_hotkey(
     action: usize,
     keys: MacroShortcutKeys,
     shared: &Arc<Mutex<Option<MacroShortcutParams>>>,
+    pattern_reserved: &Arc<Mutex<Vec<u8>>>,
     automation: &Arc<Automation>,
 ) {
     if action == 1 {
@@ -198,13 +331,16 @@ fn dispatch_macro_hotkey(
         return;
     };
     let result = if action == 0 {
-        params
-            .options
-            .keys
-            .retain(|key| !keys.as_bytes().contains(key));
-        automation.start_recording(params.options)
+        params.options.keys.clear();
+        if !params.options.mouse_left && !params.options.mouse_right
+            && !params.options.mouse_middle && !params.options.mouse_move {
+            Err("เลือกปุ่มเมาส์หรือการเคลื่อนที่อย่างน้อยหนึ่งรายการ".into())
+        } else {
+            automation.start_recording(params.options)
+        }
     } else {
-        match automation.contains_any_key(&keys.as_bytes()) {
+        let reserved = pattern_reserved.lock().map(|v| v.clone()).map_err(|e| e.to_string());
+        match reserved.and_then(|mut values| { values.extend(keys.as_bytes()); automation.contains_any_key(&values) }) {
             Ok(false) => automation.start_playback(params.repeats, params.delay_ms),
             Ok(true) => Err("Macro นี้มีปุ่มที่ใช้เป็นปุ่มลัด กรุณาเปลี่ยนหรือปิดปุ่มลัดก่อนเล่น".into()),
             Err(e) => Err(e),
@@ -224,6 +360,7 @@ pub fn enable_macro_hotkeys(
 ) -> Result<(), String> {
     keys.validate()?;
     params.validate()?;
+    state.validate_macro_against_patterns(keys)?;
     if automation.status().mode != "idle" {
         return Err("กรุณาหยุดการทำงานก่อนตั้งปุ่มลัด".into());
     }
@@ -234,8 +371,9 @@ pub fn enable_macro_hotkeys(
     *state.params.lock().map_err(|e| e.to_string())? = Some(params);
     let shared = Arc::clone(&state.params);
     let automation = Arc::clone(&automation);
+    let pattern_reserved = Arc::clone(&state.pattern_reserved);
     let (id, handle) = start_listener(keys.values(), move |action| {
-        dispatch_macro_hotkey(action, keys, &shared, &automation);
+        dispatch_macro_hotkey(action, keys, &shared, &pattern_reserved, &automation);
     })?;
     *slot = Some(Listener { id, keys, handle });
     Ok(())
@@ -273,6 +411,25 @@ pub fn disable_macro_hotkeys(state: tauri::State<'_, MacroHotkeys>) -> Result<()
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn pattern_shortcuts_validate_individual_bindings_and_collisions() {
+        let first = PatternBinding { shortcut: Shortcut {key:116, modifiers:0},
+            pattern: KeyPattern {keys:vec![162,65], delay_ms:30, hold_ms:100} };
+        let mut second = first.clone();
+        second.shortcut.key = 117;
+        second.pattern.keys = vec![66];
+        assert!(validate_pattern_bindings(&[first.clone(), second.clone()], &[120,121,122]).is_ok());
+        second.shortcut = first.shortcut;
+        assert!(validate_pattern_bindings(&[first.clone(), second], &[]).is_err());
+        assert!(validate_pattern_bindings(&[first.clone()], &[65]).is_err());
+        let mut self_trigger = first.clone();
+        self_trigger.pattern.keys = vec![116];
+        assert!(validate_pattern_bindings(&[self_trigger], &[]).is_err());
+        let mut invalid = first;
+        invalid.pattern.hold_ms = 0;
+        assert!(validate_pattern_bindings(&[invalid], &[]).is_err());
+        assert!(validate_pattern_bindings(&[], &[]).is_err());
+    }
     #[test]
     fn validates_keys() {
         let mut keys = MacroShortcutKeys {
@@ -343,7 +500,7 @@ mod tests {
         };
         let options = RecordingOptions {
             keys: vec![65, 120, 121, 122],
-            mouse_left: false,
+            mouse_left: true,
             mouse_right: false,
             mouse_middle: false,
             mouse_move: false,
@@ -354,6 +511,7 @@ mod tests {
             delay_ms: 0,
         })));
         let automation = Arc::new(Automation::default());
+        let pattern_reserved = Arc::new(Mutex::new(Vec::new()));
         let wait_idle = |state: &Automation| {
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
             while state.status().mode != "idle" && std::time::Instant::now() < deadline {
@@ -361,24 +519,57 @@ mod tests {
             }
             assert_eq!(state.status().mode, "idle");
         };
-        dispatch_macro_hotkey(0, keys, &shared, &automation);
+        dispatch_macro_hotkey(0, keys, &shared, &pattern_reserved, &automation);
         assert_eq!(automation.status().mode, "recording");
-        dispatch_macro_hotkey(1, keys, &shared, &automation);
+        dispatch_macro_hotkey(1, keys, &shared, &pattern_reserved, &automation);
         wait_idle(&automation);
         let file =
             std::env::temp_dir().join(format!("kutilities-shortcuts-{}.json", std::process::id()));
         std::fs::write(&file, br#"[{"ms":10000,"kind":{"Key":[65,false]}}]"#).unwrap();
         automation.load(file.to_str().unwrap()).unwrap();
-        dispatch_macro_hotkey(2, keys, &shared, &automation);
+        {
+            let mut current = shared.lock().unwrap();
+            let params = current.as_mut().unwrap();
+            params.options.keys.clear();
+            params.options.mouse_left = false;
+            assert!(params.validate().is_ok());
+        }
+        dispatch_macro_hotkey(0, keys, &shared, &pattern_reserved, &automation);
+        assert_eq!(automation.status().mode, "idle");
+        assert!(automation.status().error.is_some());
+        dispatch_macro_hotkey(2, keys, &shared, &pattern_reserved, &automation);
         assert_eq!(automation.status().mode, "playing");
-        dispatch_macro_hotkey(1, keys, &shared, &automation);
+        dispatch_macro_hotkey(1, keys, &shared, &pattern_reserved, &automation);
         wait_idle(&automation);
         std::fs::write(&file, br#"[{"ms":0,"kind":{"Key":[121,true]}}]"#).unwrap();
         automation.load(file.to_str().unwrap()).unwrap();
-        dispatch_macro_hotkey(2, keys, &shared, &automation);
+        dispatch_macro_hotkey(2, keys, &shared, &pattern_reserved, &automation);
         assert_eq!(automation.status().mode, "idle");
         assert!(automation.status().error.is_some());
         std::fs::remove_file(file).unwrap();
+    }
+    #[cfg(windows)]
+    #[test]
+    fn pattern_listener_dispatches_and_releases_on_close() {
+        if std::env::var_os("KUTILITIES_TEST_GLOBAL_HOTKEY").is_none() { return; }
+        use windows_sys::Win32::UI::WindowsAndMessaging::{PostThreadMessageW, WM_HOTKEY};
+        let automation = Arc::new(Automation::default());
+        let bindings = vec![PatternBinding { shortcut: Shortcut {key:0x86,modifiers:2},
+            pattern: KeyPattern {keys:vec![65],delay_ms:60_000,hold_ms:10}}];
+        let state = MacroHotkeys::default();
+        let (id,handle) = start_pattern_listener(bindings.clone(), Arc::clone(&automation)).unwrap();
+        *state.patterns.lock().unwrap() = Some(PatternListener {id,bindings,handle});
+        *state.pattern_reserved.lock().unwrap() = vec![0x86];
+        assert_ne!(unsafe {PostThreadMessageW(id,WM_HOTKEY,1,0)},0);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        while automation.status().mode != "playing" && std::time::Instant::now() < deadline { std::thread::sleep(std::time::Duration::from_millis(2)); }
+        assert_eq!(automation.status().mode,"playing");
+        state.disable_all().unwrap();
+        automation.stop();
+        while automation.status().mode != "idle" && std::time::Instant::now() < deadline { std::thread::sleep(std::time::Duration::from_millis(2)); }
+        assert_eq!(automation.status().mode,"idle");
+        assert!(state.patterns.lock().unwrap().is_none());
+        assert!(state.pattern_reserved.lock().unwrap().is_empty());
     }
     #[cfg(windows)]
     #[test]

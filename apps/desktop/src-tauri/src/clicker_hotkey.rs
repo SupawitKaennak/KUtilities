@@ -1,8 +1,8 @@
 use kutilities_automation::Automation;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex};
 
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ClickerSettings {
     key: u32,
@@ -130,6 +130,10 @@ pub fn configure_clicker_hotkey(
     Ok(())
 }
 impl ClickerHotkey {
+    pub fn active_settings(&self) -> Result<Option<ClickerSettings>, String> {
+        #[cfg(windows)] { return self.settings.lock().map(|v| v.clone()).map_err(|e| e.to_string()); }
+        #[cfg(not(windows))] { Ok(None) }
+    }
     pub fn disable(&self) -> Result<(), String> {
         #[cfg(windows)]
         {

@@ -1,0 +1,15 @@
+export const translations: Record<string, string> = {
+  "รองรับการคำนวณ + − × ÷ โดยพิมพ์ + - * / · เปิดทางลัดเพื่อเรียก Launcher จากโปรแกรมอื่นได้แม้ปิดหน้านี้": "Use + - * / for calculations. The Launcher shortcut works even after closing this page",
+  "ค้นหาและเปิดแอป Windows จากรายการที่รองรับ": "Search and open supported Windows apps",
+  "ค้นหาแอป เช่น Notepad": "Search apps, e.g. Notepad",
+  "ผลการคำนวณ": "Calculation result",
+  "เปิด {0} แล้ว": "Opened {0}",
+  "ปิดทางลัดแล้ว": "Shortcut disabled",
+  "เปิด Ctrl + Shift + Space แล้ว": "Ctrl + Shift + Space enabled",
+  "เปิด": "Open",
+  "ค้นหาไฟล์และโฟลเดอร์": "Search files and folders",
+  "เลือกโฟลเดอร์เริ่มต้น แล้วค้นหาตามชื่อ": "Select a starting folder, then search by name",
+  "ชื่อไฟล์หรือโฟลเดอร์": "File or folder name",
+  "กำลังค้นหา": "Searching",
+  "ค้นหา": "Search",
+};

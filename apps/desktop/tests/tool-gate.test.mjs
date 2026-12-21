@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { ToolGate } from "../src/tool-gate.ts";
+import { ToolGate } from "../src/shared/runtime/tool-gate.ts";
 const gate=new ToolGate();gate.startSession();const old=gate.current();
 let complete;const running=gate.track(()=>new Promise(resolve=>{complete=resolve}),old);
 await Promise.resolve();assert.equal(typeof complete,"function");assert.equal(gate.begin(),true);assert.equal(gate.begin(),false);

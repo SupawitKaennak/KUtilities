@@ -1,0 +1,17 @@
+import "../styles/base.css";
+import "../features/storage/disk.css";
+import "../shared/ui/tool-controls.css";
+import "../features/window-manager/window-manager.css";
+import "../features/automation/recorder.css";
+import "../shared/preferences/theme.css";
+import "../features/automation/patterns.css";
+import "../features/system-monitor/monitor.css";
+import "../features/converter/converter.css";
+import "../app/window/mini-toolbar.css";
+import "../features/storage/storage.css";
+import "../app/window/background-controls.css";
+import "../app/window/mini-responsive.css";
+import "../app/components/dialog.css";
+import "../features/window-manager/preset-list.css";
+import "../features/automation/activity-status.css";
+import "../features/clipboard/clipboard.css";

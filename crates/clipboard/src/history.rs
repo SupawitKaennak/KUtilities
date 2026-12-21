@@ -1,7 +1,7 @@
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 use std::{borrow::Cow, path::Path, time::Duration};
-const MAX_IMAGE: usize = 8 * 1024 * 1024;
+const MAX_IMAGE: usize = 32 * 1024 * 1024;
 const MAX_TEXT: usize = 1024 * 1024;
 #[derive(Serialize)]
 pub struct Item {
@@ -12,6 +12,7 @@ pub struct Item {
     pub height: i64,
     pub created_at: String,
     pub category: String,
+    pub pinned: bool,
 }
 fn db(path: &Path) -> Result<Connection, String> {
     if let Some(parent) = path.parent() {
@@ -45,6 +46,17 @@ fn db(path: &Path) -> Result<Connection, String> {
             }
         }
     }
+    let has_pinned: bool = conn.prepare("PRAGMA table_info(entries)").map_err(|e|e.to_string())?
+        .query_map([],|row|row.get::<_,String>(1)).map_err(|e|e.to_string())?
+        .filter_map(Result::ok).any(|name|name=="pinned");
+    if !has_pinned {
+        if let Err(error)=conn.execute("ALTER TABLE entries ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0",[]) {
+            let exists=conn.prepare("PRAGMA table_info(entries)").map_err(|e|e.to_string())?
+                .query_map([],|row|row.get::<_,String>(1)).map_err(|e|e.to_string())?
+                .filter_map(Result::ok).any(|name|name=="pinned");
+            if !exists {return Err(error.to_string())}
+        }
+    }
     Ok(conn)
 }
 fn insert(
@@ -65,12 +77,13 @@ fn insert(
         params![kind, text, pixels, width as i64, height as i64],
     )
     .map_err(|e| e.to_string())?;
+    let id=conn.last_insert_rowid();
     conn.execute(
-        "DELETE FROM entries WHERE id NOT IN (SELECT id FROM entries ORDER BY id DESC LIMIT 50)",
+        "DELETE FROM entries WHERE pinned=0 AND id NOT IN (SELECT id FROM entries ORDER BY pinned DESC, id DESC LIMIT 50)",
         [],
-    )
-    .map_err(|e| e.to_string())?;
-    Ok(true)
+    ).map_err(|e| e.to_string())?;
+    let retained:bool=conn.query_row("SELECT EXISTS(SELECT 1 FROM entries WHERE id=?1)",[id],|row|row.get(0)).map_err(|e|e.to_string())?;
+    Ok(retained)
 }
 pub fn save_text(path: &Path, text: &str) -> Result<bool, String> {
     if text.is_empty() {
@@ -90,7 +103,7 @@ pub fn capture(path: &Path) -> Result<bool, String> {
             .and_then(|n| n.checked_mul(4))
             .ok_or("Image dimensions too large")?;
         if expected > MAX_IMAGE {
-            return Err("Image exceeds 8 MB of RGBA data".into());
+            return Err("Image exceeds 32 MB of RGBA data".into());
         }
         if image.bytes.len() != expected {
             return Err("Invalid image dimensions".into());
@@ -111,7 +124,7 @@ pub fn capture(path: &Path) -> Result<bool, String> {
 }
 pub fn list(path: &Path, query: &str) -> Result<Vec<Item>, String> {
     let conn = db(path)?;
-    let mut stmt=conn.prepare("SELECT id,kind,COALESCE(content,''),width,height,created_at,category FROM entries WHERE kind='image' OR instr(lower(COALESCE(content,'')),lower(?1)) > 0 ORDER BY id DESC LIMIT 50").map_err(|e|e.to_string())?;
+    let mut stmt=conn.prepare("SELECT id,kind,COALESCE(content,''),width,height,created_at,category,pinned FROM entries WHERE ?1='' OR (kind='text' AND instr(lower(COALESCE(content,'')),lower(?1)) > 0) ORDER BY pinned DESC,id DESC LIMIT 50").map_err(|e|e.to_string())?;
     let result = stmt
         .query_map([query], |row| {
             Ok(Item {
@@ -122,6 +135,7 @@ pub fn list(path: &Path, query: &str) -> Result<Vec<Item>, String> {
                 height: row.get(4)?,
                 created_at: row.get(5)?,
                 category: row.get(6)?,
+                pinned: row.get(7)?,
             })
         })
         .map_err(|e| e.to_string())?
@@ -174,9 +188,25 @@ pub fn set_category(path: &Path, id: i64, category: &str) -> Result<(), String> 
         .map_err(|e| e.to_string())?;
     Ok(())
 }
+pub fn set_pinned(path:&Path,id:i64,pinned:bool)->Result<(),String>{
+    let count=db(path)?.execute("UPDATE entries SET pinned=?1 WHERE id=?2",params![pinned,id]).map_err(|e|e.to_string())?;
+    if count==0{return Err("Clipboard item not found".into())} Ok(())
+}
+/// Produce a small PNG without altering the full-resolution stored clipboard image.
+pub fn thumbnail(path:&Path,id:i64)->Result<Vec<u8>,String>{
+    let conn=db(path)?;
+    let (pixels,width,height):(Vec<u8>,i64,i64)=conn.query_row("SELECT pixels,width,height FROM entries WHERE id=?1 AND kind='image'",[id],|row|Ok((row.get(0)?,row.get(1)?,row.get(2)?))).map_err(|e|e.to_string())?;
+    let width=u32::try_from(width).map_err(|e|e.to_string())?;let height=u32::try_from(height).map_err(|e|e.to_string())?;
+    let expected=(width as usize).checked_mul(height as usize).and_then(|n|n.checked_mul(4)).ok_or("Invalid image")?;
+    if width==0||height==0||expected>MAX_IMAGE||pixels.len()!=expected{return Err("Invalid stored image".into())}
+    let image=image::RgbaImage::from_raw(width,height,pixels).ok_or("Invalid image")?;
+    let thumb=image::DynamicImage::ImageRgba8(image).thumbnail(360,200);
+    let mut result=std::io::Cursor::new(Vec::new());thumb.write_to(&mut result,image::ImageFormat::Png).map_err(|e|e.to_string())?;
+    Ok(result.into_inner())
+}
 pub fn clear(path: &Path) -> Result<(), String> {
     db(path)?
-        .execute("DELETE FROM entries", [])
+        .execute("DELETE FROM entries WHERE pinned=0", [])
         .map_err(|e| e.to_string())?;
     Ok(())
 }
@@ -223,4 +253,36 @@ mod tests {
         assert!(list(&p, "").unwrap().is_empty());
         std::fs::remove_file(p).unwrap();
     }
+    fn temporary_db(label:&str)->std::path::PathBuf {
+        std::env::temp_dir().join(format!("kutils-{label}-{}-{}.db",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()))
+    }
+    #[test]
+    fn pin_survives_eviction_and_clear_and_old_databases_migrate() {
+        let p=temporary_db("pin");
+        let old=Connection::open(&p).unwrap();
+        old.execute_batch("CREATE TABLE entries(id INTEGER PRIMARY KEY,kind TEXT NOT NULL,content TEXT,pixels BLOB,width INTEGER NOT NULL DEFAULT 0,height INTEGER NOT NULL DEFAULT 0,created_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),category TEXT NOT NULL DEFAULT 'general'); INSERT INTO entries(kind,content) VALUES('text','keep me');").unwrap();drop(old);
+        let id=list(&p,"").unwrap()[0].id;set_pinned(&p,id,true).unwrap();
+        for index in 0..55 {save_text(&p,&format!("recent {index}")).unwrap();}
+        let items=list(&p,"").unwrap();assert_eq!(items.len(),50);assert_eq!(items[0].id,id);assert!(items[0].pinned);
+        clear(&p).unwrap();let remaining=list(&p,"").unwrap();assert_eq!(remaining.len(),1);assert_eq!(remaining[0].text,"keep me");
+        set_pinned(&p,id,false).unwrap();clear(&p).unwrap();assert!(list(&p,"").unwrap().is_empty());std::fs::remove_file(p).unwrap();
+    }
+    #[test]
+    fn image_thumbnail_is_bounded_and_original_data_is_preserved() {
+        let p=temporary_db("thumbnail");let pixels=vec![180u8;1000*400*4];
+        assert!(insert(&p,"image","",&pixels,1000,400).unwrap());
+        let item=list(&p,"").unwrap().remove(0);let bytes=thumbnail(&p,item.id).unwrap();
+        let preview=image::load_from_memory(&bytes).unwrap();assert_eq!((preview.width(),preview.height()),(360,144));
+        let stored:Vec<u8>=db(&p).unwrap().query_row("SELECT pixels FROM entries WHERE id=?1",[item.id],|r|r.get(0)).unwrap();assert_eq!(stored,pixels);
+        assert!(list(&p,"not found").unwrap().is_empty());assert!(MAX_IMAGE>=3840*2160*4);
+        std::fs::remove_file(p).unwrap();
+    }
+    #[test]
+    fn all_pinned_history_never_evicts_pinned_entries() {
+        let p=temporary_db("pinned-full");
+        for index in 0..50 {save_text(&p,&format!("keep {index}")).unwrap();let id=list(&p,"").unwrap().into_iter().find(|v|v.text==format!("keep {index}")).unwrap().id;set_pinned(&p,id,true).unwrap();}
+        assert!(!save_text(&p,"new item").unwrap());let items=list(&p,"").unwrap();assert_eq!(items.len(),50);assert!(items.iter().all(|item|item.pinned));
+        std::fs::remove_file(p).unwrap();
+    }
+
 }

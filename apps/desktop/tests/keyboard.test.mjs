@@ -1,4 +1,4 @@
-import { ansiKeys, selectableKeyCodes, keyboardWidth, keyboardHeight } from "../src/keyboard-layout.ts";
+import { ansiKeys, selectableKeyCodes, keyboardWidth, keyboardHeight } from "../src/features/automation/keyboard-layout.ts";
 import assert from "node:assert/strict";
 assert.equal(ansiKeys.length,104);
 assert.equal(new Set(ansiKeys.map(key=>key.id)).size,104);

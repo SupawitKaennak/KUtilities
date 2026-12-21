@@ -155,6 +155,11 @@ fn online() -> bool {
     .is_ok()
 }
 impl LocalServer {
+    pub fn managed(&self) -> bool {
+        let mut child = self.child.lock().unwrap_or_else(|e| e.into_inner());
+        if child.as_mut().is_some_and(|p| matches!(p.try_wait(), Ok(Some(_)))) { child.take(); }
+        child.is_some()
+    }
     pub fn status(&self) -> ServerStatus {
         let mut child = self.child.lock().unwrap_or_else(|e| e.into_inner());
         if child

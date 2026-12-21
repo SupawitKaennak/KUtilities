@@ -1,0 +1,15 @@
+/* Fit the vertical toolbar to the work area; keep every tool and control visible. */
+.mini-bar-vertical{--mini-row:min(38px,max(0px,calc((100vh - 60px) / var(--mini-rows))));gap:2px;padding:6px}
+.mini-bar-vertical .mini-brand{width:var(--mini-row);height:var(--mini-row);border-radius:9px}
+.mini-bar-vertical .mini-brand svg,.mini-bar-vertical .mini-tools button svg,.mini-bar-vertical .mini-controls button svg{width:min(19px,calc(var(--mini-row) * .55));height:min(19px,calc(var(--mini-row) * .55))}
+.mini-bar-vertical .mini-tools{width:100%;flex:1;gap:2px;overflow:visible;justify-content:space-evenly}
+.mini-bar-vertical .mini-tool-entry{height:var(--mini-row);max-width:100%}
+.mini-bar-vertical .mini-tools button,.mini-bar-vertical .mini-controls button{width:var(--mini-row);height:var(--mini-row);border-radius:8px}
+.mini-bar-vertical .mini-tool-entry.has-stop>button:first-child{width:min(34px,var(--mini-row));height:calc(var(--mini-row) - 2px)}
+.mini-bar-vertical .mini-tool-entry.has-stop .mini-tool-stop{width:min(24px,calc(var(--mini-row) * .7));height:calc(var(--mini-row) - 2px)}
+.mini-bar-vertical .mini-tool-status{width:min(7px,calc(var(--mini-row) * .2));height:min(7px,calc(var(--mini-row) * .2))}
+.mini-bar-vertical .mini-controls{gap:2px;padding-top:4px}
+.mini-bar-vertical .mini-status-error{width:var(--mini-row);height:var(--mini-row)}
+
+.mini-bar-vertical .mini-tool-stop .mini-stop-icon{width:min(8px,calc(var(--mini-row) * .28));height:min(8px,calc(var(--mini-row) * .28))}
+

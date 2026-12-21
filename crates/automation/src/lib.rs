@@ -11,7 +11,7 @@ use windows_sys::Win32::{
     Foundation::POINT,
     UI::{
         Input::KeyboardAndMouse::{
-            keybd_event, mouse_event, GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_MOUSE,
+            keybd_event, GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_MOUSE,
             KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP,
             MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP, MOUSEEVENTF_RIGHTDOWN,
             MOUSEEVENTF_RIGHTUP, MOUSEINPUT,
@@ -68,6 +68,86 @@ impl RecordingOptions {
         }
     }
 }
+/// A chord of keys held together after an optional delay.
+#[derive(Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KeyPattern {
+    pub keys: Vec<u8>,
+    pub delay_ms: u64,
+    pub hold_ms: u64,
+}
+
+fn pattern_events(patterns: &[KeyPattern]) -> Result<Vec<Event>, String> {
+    if patterns.is_empty() || patterns.len() > 100 {
+        return Err("ต้องมีแพตเทิร์น 1–100 ชุด".into());
+    }
+    let mut events = Vec::new();
+    let mut time = 0u64;
+    for pattern in patterns {
+        if pattern.keys.is_empty() || pattern.keys.len() > 20 || pattern.delay_ms > 60_000
+            || !(1..=60_000).contains(&pattern.hold_ms)
+            || pattern.keys.iter().any(|&key| !RecordingOptions::valid_key(key))
+        {
+            return Err("แพตเทิร์นต้องมี 1–20 ปุ่ม เวลาหน่วง 0–60000 และเวลากดค้าง 1–60000 ms".into());
+        }
+        let mut unique = pattern.keys.clone();
+        unique.sort_unstable();
+        unique.dedup();
+        if unique.len() != pattern.keys.len() {
+            return Err("ปุ่มในแพตเทิร์นต้องไม่ซ้ำกัน".into());
+        }
+        time = time.checked_add(pattern.delay_ms).and_then(|v| v.checked_add(pattern.hold_ms))
+            .filter(|&v| v <= 300_000).ok_or("เวลารวมของแพตเทิร์นต้องไม่เกิน 5 นาที")?;
+        let start = time - pattern.hold_ms;
+        let mut keys = pattern.keys.clone();
+        // Modifiers must go down first and be released last for reliable chords.
+        keys.sort_by_key(|key| if matches!(key, 91 | 92 | 160..=165) { 0 } else { 1 });
+        for &key in &keys { events.push(Event { ms: start, kind: EventKind::Key(key, true) }); }
+        for &key in keys.iter().rev() { events.push(Event { ms: time, kind: EventKind::Key(key, false) }); }
+    }
+    Ok(events)
+}
+
+const MAX_CAPTURE_EVENTS: usize = 15_000 - 256;
+fn seed_held_mouse(options: &RecordingOptions, keys: &[bool; 256], captured: &mut Vec<Event>) {
+    for button in [1u8, 2, 4] {
+        if options.captures(button) && keys[button as usize] {
+            captured.push(Event {
+                ms: 0,
+                kind: EventKind::Mouse(button, true),
+            });
+        }
+    }
+}
+fn finish_held_events(captured: &mut Vec<Event>, ms: u64) {
+    let mut keys = [false; 256];
+    let mut buttons = [false; 5];
+    for event in captured.iter() {
+        match event.kind {
+            EventKind::Key(key, down) => keys[key as usize] = down,
+            EventKind::Mouse(button, down) if (button as usize) < buttons.len() => {
+                buttons[button as usize] = down
+            }
+            _ => {}
+        }
+    }
+    for (button, down) in buttons.iter().enumerate() {
+        if *down {
+            captured.push(Event {
+                ms,
+                kind: EventKind::Mouse(button as u8, false),
+            });
+        }
+    }
+    for (key, down) in keys.iter().enumerate() {
+        if *down {
+            captured.push(Event {
+                ms,
+                kind: EventKind::Key(key as u8, false),
+            });
+        }
+    }
+}
 fn capture_changes<F: FnMut(i32) -> bool>(
     options: &RecordingOptions,
     keys: &mut [bool; 256],
@@ -99,7 +179,7 @@ fn capture_changes<F: FnMut(i32) -> bool>(
         }
     });
     for (code, down) in changes {
-        if captured.len() >= 15_000 {
+        if captured.len() >= MAX_CAPTURE_EVENTS {
             break;
         }
         let kind = if [1, 2, 4].contains(&code) {
@@ -141,6 +221,7 @@ impl Automation {
                 1 => "clicking",
                 2 => "recording",
                 3 => "playing",
+                4 => "editing",
                 _ => "idle",
             },
             completed: self.completed.load(Ordering::Relaxed),
@@ -293,9 +374,10 @@ impl Automation {
                         });
                     }
                 }
+                seed_held_mouse(&options, &keys, &mut captured);
                 while !state.stopped()
                     && start.elapsed() < Duration::from_secs(300)
-                    && captured.len() < 15_000
+                    && captured.len() < MAX_CAPTURE_EVENTS
                 {
                     let ms = start.elapsed().as_millis() as u64;
                     if options.mouse_move {
@@ -316,9 +398,43 @@ impl Automation {
                         .store(captured.len() as u64, Ordering::Relaxed);
                     std::thread::sleep(Duration::from_millis(5));
                 }
+                finish_held_events(
+                    &mut captured,
+                    start.elapsed().as_millis().min(300_000) as u64,
+                );
                 if let Ok(mut events) = state.events.lock() {
                     *events = captured;
                     state.revision.fetch_add(1, Ordering::Release);
+                }
+            }
+            state.mode.store(0, Ordering::Release);
+        });
+        Ok(())
+    }
+    pub fn validate_key_pattern(pattern: &KeyPattern) -> Result<(), String> {
+        pattern_events(std::slice::from_ref(pattern)).map(|_| ())
+    }
+    /// Run one chord independently of the currently recorded macro.
+    pub fn start_pattern_shortcut(self: &Arc<Self>, pattern: &KeyPattern, trigger_keys: Vec<i32>) -> Result<(), String> {
+        let events = pattern_events(std::slice::from_ref(pattern))?;
+        self.acquire(3)?;
+        let state = Arc::clone(self);
+        std::thread::spawn(move || {
+            // Wait for the triggering keys to be released so their modifiers do not
+            // accidentally change the generated chord. Closing the panel cancels this wait.
+            let started = Instant::now();
+            while trigger_keys.iter().any(|&key| pressed(key)) && !state.stopped() {
+                if started.elapsed() >= Duration::from_secs(5) {
+                    state.set_error(Some("กรุณาปล่อยปุ่มลัดก่อนเริ่ม Pattern".into()));
+                    state.mode.store(0, Ordering::Release);
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            if !state.stopped() {
+                let _timer_resolution = TimerResolution::for_interval(1);
+                if let Err(error) = state.replay_events(&events, send_key, mouse_button, move_cursor) {
+                    state.set_error(Some(error));
                 }
             }
             state.mode.store(0, Ordering::Release);
@@ -337,37 +453,14 @@ impl Automation {
         let state = Arc::clone(self);
         std::thread::spawn(move || {
             if state.wait(Duration::from_secs(2)) {
+                // Request millisecond timer resolution during playback and release it on exit.
+                let _timer_resolution = TimerResolution::for_interval(1);
                 for cycle in 0..repeats {
-                    let mut held = [false; 256];
-                    let mut buttons = [false; 5];
-                    let mut last = 0;
-                    for event in &events {
-                        if !state.wait(Duration::from_millis(event.ms.saturating_sub(last))) {
-                            break;
-                        }
-                        last = event.ms;
-                        match event.kind {
-                            EventKind::Move(x, y) => move_cursor(x, y),
-                            EventKind::Key(key, down) => {
-                                send_key(key, down);
-                                held[key as usize] = down;
-                            }
-                            EventKind::Mouse(button, down) => {
-                                mouse_button(button, down);
-                                buttons[button as usize] = down;
-                            }
-                        }
-                        state.completed.fetch_add(1, Ordering::Relaxed);
-                    }
-                    for (code, down) in held.iter().enumerate() {
-                        if *down {
-                            send_key(code as u8, false)
-                        }
-                    }
-                    for (code, down) in buttons.iter().enumerate() {
-                        if *down {
-                            mouse_button(code as u8, false)
-                        }
+                    if let Err(error) =
+                        state.replay_events(&events, send_key, mouse_button, move_cursor)
+                    {
+                        state.set_error(Some(error));
+                        break;
                     }
                     if state.stopped()
                         || (cycle + 1 < repeats && !state.wait(Duration::from_millis(delay_ms)))
@@ -379,6 +472,65 @@ impl Automation {
             state.mode.store(0, Ordering::Release);
         });
         Ok(())
+    }
+    fn replay_events<K, M, P>(
+        &self,
+        events: &[Event],
+        mut send_key: K,
+        mut send_mouse: M,
+        mut move_mouse: P,
+    ) -> Result<(), String>
+    where
+        K: FnMut(u8, bool),
+        M: FnMut(u8, bool) -> Result<(), String>,
+        P: FnMut(i32, i32),
+    {
+        let mut held = [false; 256];
+        let mut buttons = [false; 5];
+        let mut last = 0;
+        let result = (|| {
+            for event in events {
+                if !self.wait(Duration::from_millis(event.ms.saturating_sub(last))) {
+                    break;
+                }
+                last = event.ms;
+                match event.kind {
+                    EventKind::Move(x, y) => move_mouse(x, y),
+                    EventKind::Key(key, down) => {
+                        send_key(key, down);
+                        held[key as usize] = down;
+                    }
+                    EventKind::Mouse(button, down) => {
+                        send_mouse(button, down)?;
+                        buttons[button as usize] = down;
+                    }
+                }
+                self.completed.fetch_add(1, Ordering::Relaxed);
+            }
+            Ok(())
+        })();
+        for (code, down) in held.iter().enumerate() {
+            if *down {
+                send_key(code as u8, false);
+            }
+        }
+        for (code, down) in buttons.iter().enumerate() {
+            if *down {
+                let _ = send_mouse(code as u8, false);
+            }
+        }
+        result
+    }
+    /// Atomically replace the current macro with the validated pattern sequence.
+    pub fn set_key_patterns(&self, patterns: &[KeyPattern]) -> Result<(), String> {
+        let entries = pattern_events(patterns)?;
+        self.acquire(4)?;
+        let result = match self.events.lock() {
+            Ok(mut events) => { *events = entries; self.revision.fetch_add(1, Ordering::Release); Ok(()) }
+            Err(e) => Err(e.to_string()),
+        };
+        self.mode.store(0, Ordering::Release);
+        result
     }
     pub fn save(&self, path: &str) -> Result<(), String> {
         use std::io::Write;
@@ -509,7 +661,7 @@ fn send_key(key: u8, down: bool) {
     }
 }
 #[cfg(windows)]
-fn mouse_button(button: u8, down: bool) {
+fn mouse_button(button: u8, down: bool) -> Result<(), String> {
     let flag = match (button, down) {
         (1, true) => MOUSEEVENTF_LEFTDOWN,
         (1, false) => MOUSEEVENTF_LEFTUP,
@@ -517,10 +669,21 @@ fn mouse_button(button: u8, down: bool) {
         (2, false) => MOUSEEVENTF_RIGHTUP,
         (4, true) => MOUSEEVENTF_MIDDLEDOWN,
         (4, false) => MOUSEEVENTF_MIDDLEUP,
-        _ => return,
+        _ => return Err("Unsupported mouse button".into()),
     };
-    unsafe {
-        mouse_event(flag, 0, 0, 0, 0);
+    let input = INPUT {
+        r#type: INPUT_MOUSE,
+        Anonymous: INPUT_0 {
+            mi: MOUSEINPUT {
+                dwFlags: flag,
+                ..Default::default()
+            },
+        },
+    };
+    if unsafe { SendInput(1, &input, std::mem::size_of::<INPUT>() as i32) } == 1 {
+        Ok(())
+    } else {
+        Err("Windows ไม่รับคำสั่งเมาส์ ตรวจสอบสิทธิ์ของโปรแกรมปลายทาง".into())
     }
 }
 #[cfg(windows)]
@@ -565,7 +728,9 @@ fn move_cursor(_: i32, _: i32) {}
 #[cfg(not(windows))]
 fn send_key(_: u8, _: bool) {}
 #[cfg(not(windows))]
-fn mouse_button(_: u8, _: bool) {}
+fn mouse_button(_: u8, _: bool) -> Result<(), String> {
+    Err("Windows only".into())
+}
 #[cfg(not(windows))]
 fn click(_: bool) -> Result<(), String> {
     Err("Windows only".into())
@@ -614,6 +779,129 @@ mod tests {
         assert!(invalid.validate().is_err());
     }
     #[test]
+    fn records_mouse_already_held_and_preserves_hold_until_recording_stops() {
+        let options = RecordingOptions {
+            keys: vec![],
+            mouse_left: true,
+            mouse_right: false,
+            mouse_middle: false,
+            mouse_move: true,
+        };
+        let mut keys = [false; 256];
+        keys[1] = true;
+        keys[2] = true;
+        let mut events = vec![Event {
+            ms: 0,
+            kind: EventKind::Move(10, 20),
+        }];
+        seed_held_mouse(&options, &keys, &mut events);
+        events.push(Event {
+            ms: 150,
+            kind: EventKind::Move(20, 40),
+        });
+        finish_held_events(&mut events, 500);
+        assert_eq!(events.len(), 4);
+        assert!(matches!(events[1].kind, EventKind::Mouse(1, true)));
+        assert!(matches!(events[3].kind, EventKind::Mouse(1, false)));
+        assert_eq!(events[3].ms, 500);
+    }
+    #[test]
+    fn replay_holds_mouse_for_recorded_duration_and_releases_on_stop() {
+        let state = Arc::new(Automation::default());
+        let observed = Arc::new(Mutex::new(Vec::new()));
+        let output = observed.clone();
+        let started = Instant::now();
+        let events = vec![
+            Event {
+                ms: 0,
+                kind: EventKind::Mouse(1, true),
+            },
+            Event {
+                ms: 120,
+                kind: EventKind::Mouse(1, false),
+            },
+        ];
+        state
+            .replay_events(
+                &events,
+                |_, _| {},
+                move |button, down| {
+                    output
+                        .lock()
+                        .unwrap()
+                        .push((button, down, started.elapsed()));
+                    Ok(())
+                },
+                |_, _| {},
+            )
+            .unwrap();
+        let observed = observed.lock().unwrap();
+        assert_eq!(observed.len(), 2);
+        assert_eq!((observed[0].0, observed[0].1), (1, true));
+        assert_eq!((observed[1].0, observed[1].1), (1, false));
+        assert!(observed[1].2.saturating_sub(observed[0].2) >= Duration::from_millis(100));
+        drop(observed);
+        let (tx, rx) = std::sync::mpsc::channel();
+        let worker = state.clone();
+        let thread = std::thread::spawn(move || {
+            let events = vec![
+                Event {
+                    ms: 0,
+                    kind: EventKind::Mouse(4, true),
+                },
+                Event {
+                    ms: 1000,
+                    kind: EventKind::Mouse(4, false),
+                },
+            ];
+            worker
+                .replay_events(
+                    &events,
+                    |_, _| {},
+                    move |button, down| {
+                        tx.send((button, down)).unwrap();
+                        Ok(())
+                    },
+                    |_, _| {},
+                )
+                .unwrap();
+        });
+        assert_eq!(rx.recv_timeout(Duration::from_secs(2)).unwrap(), (4, true));
+        state.stop();
+        assert_eq!(rx.recv_timeout(Duration::from_secs(2)).unwrap(), (4, false));
+        thread.join().unwrap();
+    }
+    #[test]
+    fn failed_mouse_release_is_retried_during_cleanup() {
+        let state = Automation::default();
+        let mut calls = Vec::new();
+        let events = vec![
+            Event {
+                ms: 0,
+                kind: EventKind::Mouse(2, true),
+            },
+            Event {
+                ms: 0,
+                kind: EventKind::Mouse(2, false),
+            },
+        ];
+        let result = state.replay_events(
+            &events,
+            |_, _| {},
+            |button, down| {
+                calls.push((button, down));
+                if calls.len() == 2 {
+                    Err("input rejected".into())
+                } else {
+                    Ok(())
+                }
+            },
+            |_, _| {},
+        );
+        assert!(result.is_err());
+        assert_eq!(calls, vec![(2, true), (2, false), (2, false)]);
+    }
+    #[test]
     fn mouse_path_reports_drag_state_and_changes_revision_on_load_and_clear() {
         let file =
             std::env::temp_dir().join(format!("kutilities-path-{}.json", std::process::id()));
@@ -659,6 +947,80 @@ mod tests {
         assert_eq!(events.len(), 2);
         assert!(matches!(events[0].kind, EventKind::Key(119, true)));
         assert!(matches!(events[1].kind, EventKind::Key(119, false)));
+    }
+    #[test]
+    fn patterns_compile_chords_with_delays_and_reject_invalid_sequences() {
+        let patterns = vec![
+            KeyPattern { keys: vec![65, 162, 66], delay_ms: 25, hold_ms: 50 },
+            KeyPattern { keys: vec![67], delay_ms: 100, hold_ms: 10 },
+        ];
+        let events = pattern_events(&patterns).unwrap();
+        let actual: Vec<_> = events.iter().map(|e| match e.kind {
+            EventKind::Key(k, down) => (e.ms, k, down), _ => panic!("expected key"),
+        }).collect();
+        assert_eq!(actual, vec![(25,162,true),(25,65,true),(25,66,true),
+            (75,66,false),(75,65,false),(75,162,false),(175,67,true),(185,67,false)]);
+        let state = Automation::default();
+        state.set_key_patterns(&patterns).unwrap();
+        assert_eq!(state.status().events, 8);
+        assert!(state.set_key_patterns(&[KeyPattern {keys:vec![65,65],delay_ms:0,hold_ms:1}]).is_err());
+        assert!(state.set_key_patterns(&[KeyPattern {keys:vec![65],delay_ms:60_001,hold_ms:1}]).is_err());
+        assert!(state.set_key_patterns(&[KeyPattern {keys:vec![65],delay_ms:0,hold_ms:0}]).is_err());
+        assert_eq!(state.status().events, 8, "invalid edits must not overwrite the macro");
+        state.mode.store(3, Ordering::Release);
+        assert!(state.set_key_patterns(&patterns).is_err());
+        assert_eq!(state.status().events, 8);
+    }
+
+    #[test]
+    fn pattern_playback_preserves_key_overlap_delay_and_releases_on_stop() {
+        let state = Automation::default();
+        let sequence = pattern_events(&[
+            KeyPattern { keys: vec![65, 162], delay_ms: 0, hold_ms: 25 },
+            KeyPattern { keys: vec![66], delay_ms: 30, hold_ms: 1 },
+        ]).unwrap();
+        let start = Instant::now();
+        let mut sent = Vec::new();
+        state.replay_events(&sequence, |key, down| sent.push((key, down, start.elapsed())),
+            |_, _| Ok(()), |_, _| {}).unwrap();
+        assert_eq!(sent.iter().map(|&(key, down, _)| (key, down)).collect::<Vec<_>>(),
+            vec![(162,true),(65,true),(65,false),(162,false),(66,true),(66,false)]);
+        assert!(sent[2].2 >= Duration::from_millis(25));
+        assert!(sent[4].2 >= Duration::from_millis(55));
+        let state = Arc::new(Automation::default());
+        let worker_state = Arc::clone(&state);
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        let worker_calls = Arc::clone(&calls);
+        let worker = std::thread::spawn(move || {
+            let events = pattern_events(&[KeyPattern {keys:vec![162,65],delay_ms:0,hold_ms:60_000}]).unwrap();
+            worker_state.replay_events(&events, |key, down| worker_calls.lock().unwrap().push((key,down)), |_, _| Ok(()), |_, _| {}).unwrap();
+        });
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while calls.lock().unwrap().len() < 2 && Instant::now() < deadline { std::thread::sleep(Duration::from_millis(1)); }
+        state.stop();
+        worker.join().unwrap();
+        let calls = calls.lock().unwrap();
+        assert!(calls.contains(&(162, false)) && calls.contains(&(65, false)));
+    }
+
+    #[test]
+    fn pattern_shortcut_can_be_cancelled_without_replacing_the_current_macro() {
+        let state = Arc::new(Automation::default());
+        let original = KeyPattern {keys:vec![65],delay_ms:0,hold_ms:10};
+        state.set_key_patterns(&[original]).unwrap();
+        let revision = state.status().revision;
+        let pattern = KeyPattern {keys:vec![66],delay_ms:60_000,hold_ms:10};
+        state.start_pattern_shortcut(&pattern, vec![]).unwrap();
+        assert_eq!(state.status().mode, "playing");
+        assert!(state.start_pattern_shortcut(&pattern, vec![]).is_err());
+        state.stop();
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while state.status().mode != "idle" && Instant::now() < deadline { std::thread::sleep(Duration::from_millis(2)); }
+        assert_eq!(state.status().mode, "idle");
+        assert_eq!(state.status().revision, revision);
+        assert_eq!(state.status().events, 2);
+        assert!(state.contains_any_key(&[65]).unwrap());
+        assert!(!state.contains_any_key(&[66]).unwrap());
     }
     #[test]
     fn recorder_orders_simultaneous_modifier_chords() {
