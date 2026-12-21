@@ -20,4 +20,5 @@ export const translations: Record<string, string> = {
   "ซ่อม runtime": "Repair runtime",
   "ติดตั้ง runtime ก่อนดาวน์โหลดโมเดล": "Install the runtime before downloading the model",
   "กำลังเตรียม runtime": "Preparing runtime", "กำลังเตรียมตัวติดตั้ง Python": "Preparing the Python installer", "กำลังดาวน์โหลดหรือติดตั้ง PyTorch": "Downloading or installing PyTorch", "กำลังดาวน์โหลดหรือติดตั้งไลบรารี": "Downloading or installing libraries", "กำลังตรวจสอบ runtime": "Checking runtime", "กำลังดาวน์โหลดโมเดล": "Downloading model", "กำลังตรวจสอบไฟล์โมเดล": "Verifying model files",
+  "รอให้ SDXL ทำงานเสร็จก่อนเปลี่ยนภาพ": "Wait for SDXL to finish before changing the image", "ตำแหน่งข้อความเปลี่ยน กรุณาประมวลผล SDXL ใหม่": "The text mask changed; run SDXL again",
 };

@@ -132,6 +132,8 @@ fn main() {
             utilities::ai::ai_stop_server,
             utilities::ai::ai_models,
             utilities::ai::ai_ask,
+            utilities::ai::ai_cloud_ask,
+            utilities::ai::ai_cloud_models,
             utilities::files::search_files,
             utilities::files::inspect_files,
             utilities::files::open_path,

@@ -1,3 +1,5 @@
+import { sessionCache } from "../../shared/cache/session-cache";
+import { getLanguage } from "../../shared/preferences/preference-store";
 import { stoppedTool } from "../../shared/background/background-actions";
 import { t } from "../../shared/preferences/preference-store";
 import { PreferencesControls } from "../../shared/preferences/preferences";
@@ -57,7 +59,7 @@ function Treemap({page,onSelect}:{page:Page;onSelect:(entry:Entry)=>void}){
 export default function DiskAnalyzer({onClose,onStorage}:{onClose:()=>void;onStorage:(tool:"clean"|"recovery",drive:string)=>void}){
  const call=useToolCall();
   const [drives,setDrives]=useState<Drive[]>([]);const [selectedDrive,setSelectedDrive]=useState("");
-  const [progress,setProgress]=useState<Progress|null>(null);const [page,setPage]=useState<Page|null>(null);
+  const [scanTime,setScanTime]=useState<number|null>(null);const [progress,setProgress]=useState<Progress|null>(null);const [page,setPage]=useState<Page|null>(null);
   const [selectedFile,setSelectedFile]=useState<Entry|null>(null);const [error,setError]=useState("");const [starting,setStarting]=useState(false);const [loadingPage,setLoadingPage]=useState(false);
   const revision=useRef(0);const job=useRef<number|null>(null);const timer=useRef<ReturnType<typeof setTimeout>|null>(null);const request=useRef(0);
   const clearTimer=()=>{if(timer.current!==null)clearTimeout(timer.current);timer.current=null;};
@@ -67,7 +69,7 @@ export default function DiskAnalyzer({onClose,onStorage}:{onClose:()=>void;onSto
     catch(e){if(token===request.current)setError(String(e));}finally{if(token===request.current)setLoadingPage(false);}
   };
   const attach=(id:number,token:number)=>{
-    job.current=id;setStarting(false);
+    job.current=id;const saved=sessionCache.get<{id:number;at:number}>("Disk Analyzer","scan-time");setScanTime(saved?.id===id?saved.at:null);setStarting(false);
     const poll=async()=>{try{const status=await call<Progress>("disk_scan_progress",{id});if(token!==revision.current)return;setProgress(status);if(status.stage===2){if(status.error)setError(status.error);else await loadPage(id,0,0)}else timer.current=setTimeout(poll,700)}catch(e){if(token===revision.current)setError(String(e))}};
     void poll();
   };
@@ -77,7 +79,7 @@ export default function DiskAnalyzer({onClose,onStorage}:{onClose:()=>void;onSto
     try{
       const id=await call<number>("start_disk_scan",{path});
       if(token!==revision.current){void call("release_disk_scan",{id}).catch(()=>{});return;}
-      attach(id,token);
+      sessionCache.set("Disk Analyzer","scan-time",{id,at:Date.now()},24*60*60*1000);attach(id,token);
     }catch(e){if(token===revision.current){setError(String(e));setStarting(false);}}
   };
   useEffect(()=>{
@@ -93,7 +95,7 @@ export default function DiskAnalyzer({onClose,onStorage}:{onClose:()=>void;onSto
     <div className="disk-content"><div className="disk-title"><div><h2>{t("พื้นที่จัดเก็บของคุณ")}</h2><p>{t("สำรวจพื้นที่ตามโฟลเดอร์และไฟล์ เลือกไดรฟ์เพื่อสแกนอัตโนมัติ")}</p></div><div className="disk-controls"><label className="disk-drive-label">{t("ไดรฟ์")}<select value={selectedDrive} onChange={e=>void start(e.target.value)} disabled={!drives.length} aria-label={t("เลือกไดรฟ์")}>{!drives.length&&<option value="">{t("กำลังค้นหาไดรฟ์…")}</option>}{drives.map((d,i)=><option key={`${d.mount}-${i}`} value={d.mount}>{d.mount} {d.name}</option>)}</select></label>{active?<button className="disk-action secondary" onClick={()=>{if(job.current!==null)void call("cancel_disk_scan",{id:job.current});}} disabled={starting}><Square size={14}/>{t(" หยุด")}</button>:<button className="disk-action primary" onClick={()=>void start(selectedDrive)} disabled={!selectedDrive}><RefreshCw size={14}/>{t(" สแกนอีกครั้ง")}</button>}</div></div>
     <div className="disk-storage-actions"><button className="secondary" onClick={()=>onStorage("clean",selectedDrive)}><Trash2 size={15}/>{t("ทำความสะอาดไฟล์ชั่วคราว")}</button><button className="secondary" onClick={()=>onStorage("recovery",selectedDrive)}><RotateCcw size={15}/>{t("กู้ไฟล์จาก Recycle Bin")}</button></div>
     <div className="disk-cards"><div><span>{t("ความจุทั้งหมด")}</span><strong>{drive?bytes(drive.total):"—"}</strong></div><div><span>{t("ใช้ไปบนไดรฟ์")}</span><strong>{drive?bytes(Math.max(0,drive.total-drive.available)):"—"}</strong><small>{drive?percent(drive.total-drive.available,drive.total):"—"}{t(" ของความจุ")}</small></div><div><span>{t("พื้นที่ว่าง")}</span><strong>{drive?bytes(drive.available):"—"}</strong><small>{drive?percent(drive.available,drive.total):"—"}{t(" ของความจุ")}</small></div><div><span>{t("ขนาดไฟล์ที่สแกนพบ")}</span><strong>{progress?bytes(progress.bytes):"—"}</strong><small>{progress?t("{0} ไฟล์", progress.files.toLocaleString()):t("รอข้อมูล")}</small></div></div>
-    <div className="disk-status" role="status"><span className={active?"disk-pulse":"disk-status-dot"}/><span>{starting?t("กำลังเริ่มสแกน…"):progress?(progress.stage===0?t("กำลังสแกนไฟล์และโฟลเดอร์…"):progress.stage===1?t("กำลังจัดเตรียมแผนผัง…"):progress.cancelled?t("หยุดสแกนแล้ว · ผลลัพธ์บางส่วน"):t("สแกนเสร็จแล้ว")) : t("กำลังตรวจสอบไดรฟ์…")}</span>{progress&&<span className="disk-status-count">{progress.files.toLocaleString()}{t(" ไฟล์ · ")}{progress.directories.toLocaleString()}{t(" โฟลเดอร์ · ข้าม ")}{progress.skipped.toLocaleString()}{t(" รายการ")}</span>}</div>
+    <div className="disk-status" role="status"><span className={active?"disk-pulse":"disk-status-dot"}/><span>{starting?t("กำลังเริ่มสแกน…"):progress?(progress.stage===0?t("กำลังสแกนไฟล์และโฟลเดอร์…"):progress.stage===1?t("กำลังจัดเตรียมแผนผัง…"):progress.cancelled?t("หยุดสแกนแล้ว · ผลลัพธ์บางส่วน"):t("สแกนเสร็จแล้ว")) : t("กำลังตรวจสอบไดรฟ์…")}</span>{scanTime&&<span className="disk-status-count">{getLanguage()==="th"?"เริ่มสแกน ":"Scanned from "}{new Date(scanTime).toLocaleString()} · {getLanguage()==="th"?"ข้อมูลอาจเปลี่ยนแล้ว":"data may have changed"}</span>}{progress&&<span className="disk-status-count">{progress.files.toLocaleString()}{t(" ไฟล์ · ")}{progress.directories.toLocaleString()}{t(" โฟลเดอร์ · ข้าม ")}{progress.skipped.toLocaleString()}{t(" รายการ")}</span>}</div>
     {error&&<div className="disk-error" role="alert">{error}</div>}
     {page&&<><div className="disk-breadcrumb">{page.ancestors.map((entry,i)=><span key={entry.id}>{i>0&&<ChevronRight size={14}/>}<button onClick={()=>job.current!==null&&void loadPage(job.current,entry.id,0)}>{entry.name}</button></span>)}</div><div className="disk-panel"><div className="disk-panel-heading"><div><h3>{t("ภาพรวมพื้นที่")}</h3><p>{page.path}{t(" · ขนาดรวม ")}{bytes(page.current.size)}</p></div><span className="disk-caption">{t("กดโฟลเดอร์เพื่อดูรายละเอียด")}</span></div><Treemap page={page} onSelect={select}/><div className="disk-map-caption">{t("แผนผังรวมรายการที่เล็กกว่าไว้ใน “อื่น ๆ” · รายการทั้งหมดดูได้จากตารางด้านล่าง")}</div></div>
       <div className="disk-panel disk-table-panel"><div className="disk-panel-heading"><div><h3>{t("ไฟล์และโฟลเดอร์")}</h3><p>{page.total.toLocaleString()}{t(" รายการ · เรียงจากขนาดมากไปน้อย")}</p></div>{selectedFile&&<span className="disk-caption">{selectedFile.name} · {bytes(selectedFile.size)}</span>}</div><div className="disk-table-wrap"><table className="disk-table"><thead><tr><th>{t("ชื่อ")}</th><th>{t("ขนาด")}</th><th>{t("สัดส่วน")}</th><th>{t("ไฟล์")}</th><th>{t("โฟลเดอร์")}</th></tr></thead><tbody>{page.children.map(entry=><tr key={entry.id} onClick={()=>select(entry)} tabIndex={0} onKeyDown={e=>{if(e.key==="Enter")select(entry);}}><td><span className="disk-entry">{entry.directory?<Folder size={15}/>:<File size={15}/>}<span>{entry.name}</span></span></td><td>{bytes(entry.size)}</td><td>{percent(entry.size,page.current.size)}</td><td>{entry.directory?entry.files.toLocaleString():"—"}</td><td>{entry.directory?entry.directories.toLocaleString():"—"}</td></tr>)}</tbody></table></div>{page.children.length<page.total&&<button className="disk-more" disabled={loadingPage} onClick={()=>job.current!==null&&void loadPage(job.current,page.current.id,page.children.length,true)}>{loadingPage?t("กำลังโหลด…"):t("แสดงเพิ่มเติม ({0} / {1})", page.children.length.toLocaleString(), page.total.toLocaleString())}</button>}{page.total===0&&<div className="disk-empty">{t("ไม่พบไฟล์หรือโฟลเดอร์ในตำแหน่งนี้")}</div>}</div></>}

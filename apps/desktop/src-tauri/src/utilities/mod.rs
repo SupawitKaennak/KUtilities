@@ -11,3 +11,7 @@ pub mod converter;
 pub mod sdxl;
 
 pub mod dependencies;
+
+pub(crate) mod cloud_ai;
+
+pub(crate) mod model_catalog;
