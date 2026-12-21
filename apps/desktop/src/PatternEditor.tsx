@@ -1,3 +1,4 @@
+import { stoppedTool } from "./background-actions";
 import { useEffect, useState, type ReactNode } from "react";
 import { ArrowDown, ArrowUp, Keyboard, Plus, Trash2 } from "lucide-react";
 import { ansiKeys, keyboardHeight, keyboardWidth, selectableKeyCodes } from "./keyboard-layout";
@@ -33,6 +34,7 @@ export default function PatternEditor({ disabled: outerDisabled, reserved, revis
   const call = useToolCall();
   const [applying, setApplying] = useState(false);
   const [shortcutsActive, setShortcutsActive] = useState(false);
+  useEffect(()=>{let alive=true;const refresh=()=>void call<{patterns:boolean}>("background_status").then(v=>{if(alive)setShortcutsActive(v.patterns)}).catch(()=>{});refresh();const onStopped=(event:Event)=>{if(stoppedTool(event,"macro"))refresh()};window.addEventListener("kutilities-background-stopped",onStopped);return()=>{alive=false;window.removeEventListener("kutilities-background-stopped",onStopped)}},[]);
   const disabled = outerDisabled || applying;
   const editingDisabled = disabled || shortcutsActive;
   const [patterns, setPatterns] = useState<Pattern[]>(loadPatterns);
@@ -97,7 +99,7 @@ export default function PatternEditor({ disabled: outerDisabled, reserved, revis
       <div className="tool-grid"><label>{t("หน่วงก่อนเริ่มชุด (0–60,000 ms)")}<input className="field" type="number" min="0" max="60000" value={current.delay} disabled={editingDisabled} onChange={e => update({delay:e.target.value})}/></label><label>{t("กดค้าง (1–60,000 ms)")}<input className="field" type="number" min="1" max="60000" value={current.hold} disabled={editingDisabled} onChange={e => update({hold:e.target.value})}/></label></div>
       <div className="macro-keyboard-wrap"><div className="macro-keyboard-full" role="group" aria-label={t("เลือกปุ่มสำหรับแพตเทิร์นคีย์บอร์ด")}>{ansiKeys.map(({id,label,code,x,y,width,height}) => { const isBlocked=blocked.has(code); return <button type="button" key={id} style={{left:`calc(${x/keyboardWidth*100}% + 2px)`,top:`calc(${y/keyboardHeight*100}% + 2px)`,width:`calc(${width/keyboardWidth*100}% - 4px)`,height:`calc(${height/keyboardHeight*100}% - 4px)`}} className={`macro-key ${selected.has(code)?"selected":""} ${isBlocked?"reserved":""}`} disabled={editingDisabled||(isBlocked&&!selected.has(code))||(!selected.has(code)&&current.keys.length>=20)} aria-pressed={selected.has(code)} aria-label={`${keyName(code)} · ${isBlocked?t("ใช้เป็นปุ่มลัด"):selected.has(code)?t("เลือกแล้ว"):t("ยังไม่ได้เลือกปุ่ม")}`} onClick={() => update({keys:selected.has(code)?current.keys.filter(k=>k!==code):[...current.keys,code]})}>{label}</button>; })}</div></div>
       <p className="pattern-note">{t("หน่วงก่อนเริ่มแต่ละชุด แล้วกดปุ่มทั้งหมดค้างตามเวลาที่กำหนด ก่อนปล่อยและไปชุดถัดไป · ปุ่มลัดที่เปิดใช้อยู่เลือกไม่ได้")}</p>
-      <div className="pattern-shortcut-actions"><button type="button" className="secondary" disabled={disabled} onClick={() => void toggleShortcuts()}>{shortcutsActive ? t("ปิดปุ่มลัด Pattern") : t("เปิดปุ่มลัด Pattern")}</button><span className={`macro-shortcut-status ${shortcutsActive ? "enabled" : ""}`}>{shortcutsActive ? t("เปิดใช้งาน") : t("ยังไม่เปิดใช้งาน")}</span><span>{shortcutsActive ? t("ปิดปุ่มลัดก่อนแก้ไข Pattern · กดปุ่มลัดเพื่อเล่นเฉพาะชุดนั้น") : t("ปุ่มลัดทำงานขณะหน้า Macro เปิดอยู่")}</span></div>
+      <div className="pattern-shortcut-actions"><button type="button" className="secondary" disabled={disabled} onClick={() => void toggleShortcuts()}>{shortcutsActive ? t("ปิดปุ่มลัด Pattern") : t("เปิดปุ่มลัด Pattern")}</button><span className={`macro-shortcut-status ${shortcutsActive ? "enabled" : ""}`}>{shortcutsActive ? t("เปิดใช้งาน") : t("ยังไม่เปิดใช้งาน")}</span><span>{shortcutsActive ? t("ปิดปุ่มลัดก่อนแก้ไข Pattern · กดปุ่มลัดเพื่อเล่นเฉพาะชุดนั้น") : t("ปุ่มลัดทำงานได้เมื่อปิดหน้า Macro")}</span></div>
       <div className="pattern-apply"><button type="button" className="primary" disabled={disabled} onClick={() => void submit()}>{t("ใช้แพตเทิร์นเป็น Macro")}</button><span>{applied === signature && appliedRevision === revision ? t("ใช้แพตเทิร์นนี้แล้ว") : t("กดใช้แพตเทิร์นก่อนเล่น Macro")}</span></div>
       {error && <p className="feedback error" role="alert">{error}</p>}
     </div>

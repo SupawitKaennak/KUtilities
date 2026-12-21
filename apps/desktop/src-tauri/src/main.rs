@@ -5,6 +5,11 @@ mod macro_hotkeys;
 mod utilities;
 mod zones;
 mod window_mode;
+mod toolbar_tooltip;
+mod storage;
+mod winfr;
+mod windows_cleanup;
+mod clipboard_watch;
 
 #[tauri::command]
 fn read_clipboard() -> Result<String, String> {
@@ -25,6 +30,7 @@ fn analyze_text(text: String) -> kutilities_file_tools::TextStats {
 #[derive(Default)]
 struct DiskManager {
     current: std::sync::Mutex<Option<(u64, std::sync::Arc<kutilities_file_tools::disk::Scan>)>>,
+    path: std::sync::Mutex<Option<String>>,
     next: std::sync::atomic::AtomicU64,
     retired: std::sync::Mutex<Vec<std::sync::Arc<kutilities_file_tools::disk::Scan>>>,
 }
@@ -95,9 +101,61 @@ async fn start_disk_scan(
     if let Some((_, old)) = current.take() {
         state.retire(old)?;
     }
+    *state.path.lock().map_err(|e| e.to_string())? = Some(path.clone());
     let scan = kutilities_file_tools::disk::Scan::start(std::path::PathBuf::from(path));
     *current = Some((id, scan));
     Ok(id)
+}
+#[derive(serde::Serialize)]
+struct CurrentDiskScan { id: u64, path: String }
+#[tauri::command]
+fn current_disk_scan(state: tauri::State<'_, DiskManager>) -> Result<Option<CurrentDiskScan>, String> {
+    let current = state.current.lock().map_err(|e| e.to_string())?;
+    let path = state.path.lock().map_err(|e| e.to_string())?;
+    Ok(current.as_ref().and_then(|(id, _)| path.as_ref().map(|path| CurrentDiskScan { id: *id, path: path.clone() })))
+}
+#[derive(serde::Serialize)]
+struct BackgroundStatus {
+    activities: Vec<String>,
+    clicker: Option<clicker_hotkey::ClickerSettings>,
+    macro_keys: Option<macro_hotkeys::MacroShortcutKeys>,
+    patterns: bool,
+    launcher: bool,
+    clipboard: bool,
+    ai: bool,
+}
+#[tauri::command]
+fn background_status(
+    automation: tauri::State<'_, std::sync::Arc<kutilities_automation::Automation>>,
+    clicker: tauri::State<'_, clicker_hotkey::ClickerHotkey>,
+    macros: tauri::State<'_, macro_hotkeys::MacroHotkeys>,
+    launcher: tauri::State<'_, hotkey::Hotkey>,
+    boost: tauri::State<'_, kutilities_system_monitor::boost::BoostManager>,
+    disks: tauri::State<'_, DiskManager>,
+    converter: tauri::State<'_, std::sync::Arc<kutilities_media_converter::universal::Manager>>,
+    cleaner: tauri::State<'_, std::sync::Arc<kutilities_file_tools::temp_clean::Manager>>,
+    winfr: tauri::State<'_, std::sync::Arc<winfr::Manager>>,
+    windows_cleaner: tauri::State<'_, std::sync::Arc<windows_cleanup::Manager>>,
+    watcher: tauri::State<'_, clipboard_watch::ClipboardWatcher>,
+    ai: tauri::State<'_, std::sync::Arc<kutilities_ai_assistant::LocalServer>>,
+) -> Result<BackgroundStatus, String> {
+    let mut activities = Vec::new();
+    match automation.status().mode {
+        "clicking" => activities.push("Auto Clicker".into()),
+        "recording" => activities.push("Mouse Recorder".into()),
+        "playing" => activities.push("Macro".into()),
+        _ => {}
+    }
+    if disks.current.lock().map_err(|e| e.to_string())?.as_ref().is_some_and(|(_, scan)| scan.progress().stage != 2) { activities.push("Disk Analyzer".into()); }
+    if converter.snapshot()?.running { activities.push("File Converter".into()); }
+    if ["scanning", "deleting"].contains(&cleaner.snapshot()?.stage.as_str()) || ["scanning", "cleaning", "refreshing"].contains(&windows_cleaner.status()?.stage.as_str()) { activities.push("Disk Cleanup".into()); }
+    if winfr.status()?.stage == "running" { activities.push("File Recovery".into()); }
+    if boost.status()?.is_some() { activities.push("Performance Mode".into()); }
+    let clipboard = watcher.enabled();
+    if clipboard { activities.push("Clipboard".into()); }
+    let ai = ai.managed();
+    if ai { activities.push("AI Assistant".into()); }
+    Ok(BackgroundStatus { activities, clicker: clicker.active_settings()?, macro_keys: macros.active_keys()?, patterns: macros.patterns_enabled()?, launcher: launcher.enabled()?, clipboard, ai })
 }
 #[tauri::command]
 fn disk_scan_progress(
@@ -173,7 +231,7 @@ async fn cleanup_tool(
                 .await
                 .map_err(|e| e.to_string())??;
         }
-        "clipboard" | "capture" | "files" | "windows" | "ocr" | "media" | "network" => {
+        "clipboard" | "capture" | "files" | "windows" | "ocr" | "media" | "network" | "clean" | "recovery" => {
         }
         _ => return Err("Unknown tool".into()),
     }
@@ -190,10 +248,25 @@ async fn deactivate_tool(
     disks: tauri::State<'_, DiskManager>,
     ai: tauri::State<'_, std::sync::Arc<kutilities_ai_assistant::LocalServer>>,
     converter: tauri::State<'_, std::sync::Arc<kutilities_media_converter::universal::Manager>>,
+    cleaner: tauri::State<'_, std::sync::Arc<kutilities_file_tools::temp_clean::Manager>>,
+    winfr: tauri::State<'_, std::sync::Arc<winfr::Manager>>,
+    windows_cleaner: tauri::State<'_, std::sync::Arc<windows_cleanup::Manager>>,
+    watcher: tauri::State<'_, clipboard_watch::ClipboardWatcher>,
 ) -> Result<(), String> {
+    if tool == "clipboard" { watcher.stop()?; }
     if tool == "media" {
         let converter = converter.inner().clone();
         tauri::async_runtime::spawn_blocking(move || converter.cancel_and_wait()).await.map_err(|e| e.to_string())??;
+    }
+    if tool == "clean" {
+        let windows_cleaner = windows_cleaner.inner().clone();
+        tauri::async_runtime::spawn_blocking(move || windows_cleaner.cancel_and_wait()).await.map_err(|e| e.to_string())??;
+        let cleaner = cleaner.inner().clone();
+        tauri::async_runtime::spawn_blocking(move || cleaner.cancel_and_wait()).await.map_err(|e| e.to_string())??;
+    }
+    if tool == "recovery" {
+        let winfr = winfr.inner().clone();
+        tauri::async_runtime::spawn_blocking(move || winfr.cancel_and_wait()).await.map_err(|e| e.to_string())??;
     }
     cleanup_tool(
         &tool,
@@ -237,7 +310,12 @@ async fn system_snapshot() -> Result<kutilities_system_monitor::Snapshot, String
 fn main() {
     tauri::Builder::default()
         .manage(window_mode::WindowMode::default())
+        .manage(std::sync::Arc::new(toolbar_tooltip::TooltipManager::default()))
+        .manage(clipboard_watch::ClipboardWatcher::default())
         .manage(DiskManager::default())
+        .manage(std::sync::Arc::new(windows_cleanup::Manager::default()))
+        .manage(std::sync::Arc::new(winfr::Manager::default()))
+        .manage(std::sync::Arc::new(kutilities_file_tools::temp_clean::Manager::default()))
         .manage(std::sync::Arc::new(kutilities_media_converter::universal::Manager::default()))
         .manage(kutilities_system_monitor::boost::BoostManager::default())
         .manage(hotkey::Hotkey::default())
@@ -250,10 +328,27 @@ fn main() {
             kutilities_ai_assistant::LocalServer::default(),
         ))
         .invoke_handler(tauri::generate_handler![
+            clipboard_watch::clipboard_watch_set,
+            clipboard_watch::clipboard_watch_status,
             read_clipboard,
             write_clipboard,
             launch_tool,
             analyze_text,
+            windows_cleanup::windows_cleanup_scan,
+            windows_cleanup::windows_cleanup_status,
+            windows_cleanup::windows_cleanup_refresh,
+            windows_cleanup::windows_cleanup_run,
+            windows_cleanup::windows_cleanup_cancel,
+            storage::cleanup_scan,
+            storage::cleanup_status,
+            storage::cleanup_delete,
+            storage::cleanup_cancel,
+            storage::recycle_list,
+            storage::recycle_restore,
+            winfr::winfr_availability,
+            winfr::winfr_status,
+            winfr::winfr_start,
+            winfr::winfr_cancel,
             system_snapshot,
             monitor_boost_start,
             monitor_set_priority,
@@ -261,12 +356,16 @@ fn main() {
             monitor_boost_stop,
             monitor_boost_status,
             deactivate_tool,
+            toolbar_tooltip::show_toolbar_tooltip,
+            toolbar_tooltip::hide_toolbar_tooltip,
             window_mode::window_display_mode,
             window_mode::window_set_pin,
             exit_after_cleanup,
             list_disks,
             start_disk_scan,
             disk_scan_progress,
+            current_disk_scan,
+            background_status,
             disk_scan_page,
             cancel_disk_scan,
             release_disk_scan,
@@ -319,6 +418,8 @@ fn main() {
             utilities::clipboard_history_capture,
             utilities::clipboard_history_save_text,
             utilities::clipboard_history_list,
+            utilities::clipboard_history_thumbnail,
+            utilities::clipboard_history_pin,
             utilities::clipboard_history_restore,
             utilities::clipboard_history_delete,
             utilities::clipboard_history_clear,

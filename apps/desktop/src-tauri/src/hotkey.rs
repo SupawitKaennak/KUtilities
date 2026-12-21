@@ -5,6 +5,10 @@ pub struct Hotkey {
     thread: Mutex<Option<(u32, std::thread::JoinHandle<()>)>>,
 }
 impl Hotkey {
+    pub fn enabled(&self) -> Result<bool, String> {
+        #[cfg(windows)] { return self.thread.lock().map(|v| v.is_some()).map_err(|e| e.to_string()); }
+        #[cfg(not(windows))] { Ok(false) }
+    }
     pub fn disable(&self) -> Result<(), String> {
         #[cfg(windows)]
         {

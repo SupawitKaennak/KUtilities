@@ -1,5 +1,5 @@
 import { strict as assert } from "node:assert";
-import { generate, windowsSnapPresets, extraSnapPresets } from "../src/zone-layouts.ts";
+import { generate, templates, windowsSnapPresets, extraSnapPresets, uniquePresetLayouts } from "../src/zone-layouts.ts";
 const base = {id:"test",name:"Test",kind:"grid",rows:1,columns:1,gap:8,priority:60};
 function verifyPartition(zones) {
  assert.equal(zones.reduce((sum,z)=>sum+z.width*z.height,0),10000*10000);
@@ -21,3 +21,14 @@ assert.deepEqual(byId("snap-wide-right").map(z=>z.width),[3300,6700]);
 assert.deepEqual(byId("snap-main-left").map(z=>[z.x,z.y,z.width,z.height]),[[0,0,5000,10000],[5000,0,5000,5000],[5000,5000,5000,5000]]);
 assert.deepEqual(byId("snap-main-bottom").map(z=>[z.x,z.y,z.width,z.height]),[[0,0,5000,5000],[5000,0,5000,5000],[0,5000,10000,5000]]);
 console.log("Zone template tests passed");
+
+const catalog=uniquePresetLayouts([...templates,...windowsSnapPresets,...extraSnapPresets]);
+assert.equal(catalog.layouts.length,15);
+assert.equal(catalog.canonicalIds["snap-thirds"],"columns");
+assert.equal(catalog.canonicalIds["snap-quarters"],"grid");
+assert.equal(catalog.canonicalIds["snap-three-rows"],"rows");
+assert.notEqual(catalog.canonicalIds["snap-center"],catalog.canonicalIds["priority"]);
+for(const preset of [...templates,...windowsSnapPresets,...extraSnapPresets]){
+ const canonical=catalog.layouts.find(item=>item.id===catalog.canonicalIds[preset.id]);
+ assert.ok(canonical);assert.deepEqual(generate(canonical),generate(preset));
+}

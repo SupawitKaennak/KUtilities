@@ -1,8 +1,8 @@
 use kutilities_automation::{Automation, KeyPattern, RecordingOptions};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex};
 
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub struct Shortcut {
     pub key: u32,
     pub modifiers: u32,
@@ -15,7 +15,7 @@ impl Shortcut {
                     && self.modifiers != 0))
     }
 }
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub struct MacroShortcutKeys {
     pub record: Shortcut,
     pub stop: Shortcut,
@@ -105,6 +105,10 @@ pub struct MacroHotkeys {
     params: Arc<Mutex<Option<MacroShortcutParams>>>,
 }
 impl MacroHotkeys {
+    pub fn patterns_enabled(&self) -> Result<bool, String> {
+        #[cfg(windows)] { return self.patterns.lock().map(|v| v.is_some()).map_err(|e| e.to_string()); }
+        #[cfg(not(windows))] { Ok(false) }
+    }
     pub fn active_keys(&self) -> Result<Option<MacroShortcutKeys>, String> {
         #[cfg(windows)]
         {

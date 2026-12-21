@@ -26,6 +26,9 @@ pub struct Item {
 pub struct Snapshot {
     pub running: bool,
     pub items: Vec<Item>,
+    pub folder: String,
+    pub category: String,
+    pub format: String,
 }
 struct Job {
     cancel: Arc<AtomicBool>,
@@ -130,6 +133,9 @@ impl Manager {
         *self.snapshot.lock().map_err(|e| e.to_string())? = Snapshot {
             running: true,
             items,
+            folder: folder.clone(),
+            category: category.clone(),
+            format: format.clone(),
         };
         let cancel = Arc::new(AtomicBool::new(false));
         let flag = cancel.clone();

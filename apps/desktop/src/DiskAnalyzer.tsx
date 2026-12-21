@@ -1,8 +1,9 @@
+import { stoppedTool } from "./background-actions";
 import { t } from "./preferences";
 import { PreferencesControls } from "./preferences";
 import { useEffect, useRef, useState } from "react";
 import { useToolCall } from "./tool-runtime";
-import { ArrowLeft, ChevronRight, File, Folder, HardDrive, RefreshCw, Square, X } from "lucide-react";
+import { ArrowLeft, ChevronRight, File, Folder, HardDrive, RefreshCw, Square, X, Trash2, RotateCcw } from "lucide-react";
 
 type Drive = {name:string;mount:string;total:number;available:number};
 type Entry = {id:number;name:string;directory:boolean;size:number;files:number;directories:number};
@@ -53,7 +54,7 @@ function Treemap({page,onSelect}:{page:Page;onSelect:(entry:Entry)=>void}){
     })}
   </svg>;
 }
-export default function DiskAnalyzer({onClose}:{onClose:()=>void}){
+export default function DiskAnalyzer({onClose,onStorage}:{onClose:()=>void;onStorage:(tool:"clean"|"recovery",drive:string)=>void}){
  const call=useToolCall();
   const [drives,setDrives]=useState<Drive[]>([]);const [selectedDrive,setSelectedDrive]=useState("");
   const [progress,setProgress]=useState<Progress|null>(null);const [page,setPage]=useState<Page|null>(null);
@@ -65,28 +66,32 @@ export default function DiskAnalyzer({onClose}:{onClose:()=>void}){
     try{const value=await call<Page>("disk_scan_page",{id,node,offset});if(token!==request.current)return;setPage(old=>append&&old?.current.id===node?{...value,children:[...old.children,...value.children]}:value);setSelectedFile(null);}
     catch(e){if(token===request.current)setError(String(e));}finally{if(token===request.current)setLoadingPage(false);}
   };
+  const attach=(id:number,token:number)=>{
+    job.current=id;setStarting(false);
+    const poll=async()=>{try{const status=await call<Progress>("disk_scan_progress",{id});if(token!==revision.current)return;setProgress(status);if(status.stage===2){if(status.error)setError(status.error);else await loadPage(id,0,0)}else timer.current=setTimeout(poll,700)}catch(e){if(token===revision.current)setError(String(e))}};
+    void poll();
+  };
   const start=async(path:string)=>{
     const token=++revision.current;clearTimer();request.current++;setPage(null);setProgress(null);setError("");setSelectedFile(null);setSelectedDrive(path);setStarting(true);
     const old=job.current;job.current=null;if(old!==null)void call("release_disk_scan",{id:old}).catch(()=>{});
     try{
       const id=await call<number>("start_disk_scan",{path});
       if(token!==revision.current){void call("release_disk_scan",{id}).catch(()=>{});return;}
-      job.current=id;setStarting(false);
-      const poll=async()=>{try{const status=await call<Progress>("disk_scan_progress",{id});if(token!==revision.current)return;setProgress(status);if(status.stage===2){if(status.error)setError(status.error);else await loadPage(id,0,0);}else timer.current=setTimeout(poll,700);}
-        catch(e){if(token===revision.current)setError(String(e));}};
-      void poll();
+      attach(id,token);
     }catch(e){if(token===revision.current){setError(String(e));setStarting(false);}}
   };
   useEffect(()=>{
     let disposed=false;
-    void call<Drive[]>("list_disks").then(found=>{if(disposed)return;const available=found.filter(d=>d.total>0);setDrives(available);if(!available.length){setError(t("ไม่พบไดรฟ์ที่พร้อมใช้งาน"));return;}const first=available.find(d=>/^c:\\?$/i.test(d.mount))??available[0];void start(first.mount);}).catch(e=>{if(!disposed)setError(String(e));});
-    return()=>{disposed=true;revision.current++;request.current++;clearTimer();const id=job.current;job.current=null;if(id!==null)void call("release_disk_scan",{id}).catch(()=>{});};
+    void Promise.all([call<Drive[]>("list_disks"),call<{id:number;path:string}|null>("current_disk_scan")]).then(([found,current])=>{if(disposed)return;const available=found.filter(d=>d.total>0);setDrives(available);if(!available.length){setError(t("ไม่พบไดรฟ์ที่พร้อมใช้งาน"));return;}if(current&&available.some(d=>d.mount===current.path)){setSelectedDrive(current.path);attach(current.id,++revision.current);return}const first=available.find(d=>/^c:\\?$/i.test(d.mount))??available[0];void start(first.mount);}).catch(e=>{if(!disposed)setError(String(e));});
+    return()=>{disposed=true;revision.current++;request.current++;clearTimer();job.current=null;};
   },[]);
+  useEffect(()=>{const stopped=(event:Event)=>{if(!stoppedTool(event,"disk"))return;revision.current++;request.current++;clearTimer();job.current=null;setStarting(false);setProgress(null);setError("")};window.addEventListener("kutilities-background-stopped",stopped);return()=>window.removeEventListener("kutilities-background-stopped",stopped)},[]);
   const active=starting||(progress!==null&&progress.stage!==2);
   const drive=drives.find(item=>item.mount===selectedDrive);
   const select=(entry:Entry)=>{if(entry.directory&&job.current!==null){void loadPage(job.current,entry.id,0);}else setSelectedFile(entry);};
-  return <div className="disk-screen"><header className="disk-header"><button className="disk-icon-button" onClick={onClose} aria-label={t("กลับหน้าหลัก")}><ArrowLeft size={20}/></button><div><div className="disk-overline">KUTILITIES / STORAGE</div><h1>Disk Analyzer</h1></div><div className="standalone-preferences"><PreferencesControls/></div><button className="disk-icon-button disk-close" onClick={onClose} aria-label={t("ปิด")}><X size={19}/></button></header>
+  return <div className="disk-screen"><header className="disk-header"><button className="disk-icon-button" onClick={onClose} aria-label={t("กลับหน้าหลัก")}><ArrowLeft size={20}/></button><div><div className="disk-overline">KUTILITIES / STORAGE</div><h1>Disk Analyzer</h1></div><div className="standalone-preferences"><PreferencesControls tool="disk"/></div><button className="disk-icon-button disk-close" onClick={onClose} aria-label={t("ปิด")}><X size={19}/></button></header>
     <div className="disk-content"><div className="disk-title"><div><h2>{t("พื้นที่จัดเก็บของคุณ")}</h2><p>{t("สำรวจพื้นที่ตามโฟลเดอร์และไฟล์ เลือกไดรฟ์เพื่อสแกนอัตโนมัติ")}</p></div><div className="disk-controls"><label className="disk-drive-label">{t("ไดรฟ์")}<select value={selectedDrive} onChange={e=>void start(e.target.value)} disabled={!drives.length} aria-label={t("เลือกไดรฟ์")}>{!drives.length&&<option value="">{t("กำลังค้นหาไดรฟ์…")}</option>}{drives.map((d,i)=><option key={`${d.mount}-${i}`} value={d.mount}>{d.mount} {d.name}</option>)}</select></label>{active?<button className="disk-action secondary" onClick={()=>{if(job.current!==null)void call("cancel_disk_scan",{id:job.current});}} disabled={starting}><Square size={14}/>{t(" หยุด")}</button>:<button className="disk-action primary" onClick={()=>void start(selectedDrive)} disabled={!selectedDrive}><RefreshCw size={14}/>{t(" สแกนอีกครั้ง")}</button>}</div></div>
+    <div className="disk-storage-actions"><button className="secondary" onClick={()=>onStorage("clean",selectedDrive)}><Trash2 size={15}/>{t("ทำความสะอาดไฟล์ชั่วคราว")}</button><button className="secondary" onClick={()=>onStorage("recovery",selectedDrive)}><RotateCcw size={15}/>{t("กู้ไฟล์จาก Recycle Bin")}</button></div>
     <div className="disk-cards"><div><span>{t("ความจุทั้งหมด")}</span><strong>{drive?bytes(drive.total):"—"}</strong></div><div><span>{t("ใช้ไปบนไดรฟ์")}</span><strong>{drive?bytes(Math.max(0,drive.total-drive.available)):"—"}</strong><small>{drive?percent(drive.total-drive.available,drive.total):"—"}{t(" ของความจุ")}</small></div><div><span>{t("พื้นที่ว่าง")}</span><strong>{drive?bytes(drive.available):"—"}</strong><small>{drive?percent(drive.available,drive.total):"—"}{t(" ของความจุ")}</small></div><div><span>{t("ขนาดไฟล์ที่สแกนพบ")}</span><strong>{progress?bytes(progress.bytes):"—"}</strong><small>{progress?t("{0} ไฟล์", progress.files.toLocaleString()):t("รอข้อมูล")}</small></div></div>
     <div className="disk-status" role="status"><span className={active?"disk-pulse":"disk-status-dot"}/><span>{starting?t("กำลังเริ่มสแกน…"):progress?(progress.stage===0?t("กำลังสแกนไฟล์และโฟลเดอร์…"):progress.stage===1?t("กำลังจัดเตรียมแผนผัง…"):progress.cancelled?t("หยุดสแกนแล้ว · ผลลัพธ์บางส่วน"):t("สแกนเสร็จแล้ว")) : t("กำลังตรวจสอบไดรฟ์…")}</span>{progress&&<span className="disk-status-count">{progress.files.toLocaleString()}{t(" ไฟล์ · ")}{progress.directories.toLocaleString()}{t(" โฟลเดอร์ · ข้าม ")}{progress.skipped.toLocaleString()}{t(" รายการ")}</span>}</div>
     {error&&<div className="disk-error" role="alert">{error}</div>}

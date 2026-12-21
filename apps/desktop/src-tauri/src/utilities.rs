@@ -175,7 +175,7 @@ pub async fn choose_path(kind: String) -> Result<Option<String>, String> {
     }).await.map_err(|e|e.to_string())?
 }
 
-fn history_path(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
+pub(crate) fn history_path(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
     use tauri::Manager;
     Ok(app
         .path()
@@ -197,6 +197,16 @@ pub fn clipboard_history_list(
     query: String,
 ) -> Result<Vec<kutilities_clipboard::history::Item>, String> {
     kutilities_clipboard::history::list(&history_path(&app)?, &query)
+}
+#[tauri::command]
+pub async fn clipboard_history_thumbnail(app:tauri::AppHandle,id:i64)->Result<tauri::ipc::Response,String>{
+    let path=history_path(&app)?;
+    let bytes=tauri::async_runtime::spawn_blocking(move||kutilities_clipboard::history::thumbnail(&path,id)).await.map_err(|e|e.to_string())??;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+#[tauri::command]
+pub fn clipboard_history_pin(app:tauri::AppHandle,id:i64,pinned:bool)->Result<(),String>{
+    kutilities_clipboard::history::set_pinned(&history_path(&app)?,id,pinned)
 }
 #[tauri::command]
 pub fn clipboard_history_restore(app: tauri::AppHandle, id: i64) -> Result<(), String> {

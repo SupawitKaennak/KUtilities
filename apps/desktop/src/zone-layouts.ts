@@ -3,6 +3,15 @@ export type Layout={id:string;name:string;kind:Kind;rows:number;columns:number;g
 export type Settings={custom:Layout[];selected:Record<string,Layout>};
 export type Zone={x:number;y:number;width:number;height:number};
 
+/** General templates, including non-snap layouts. */
+export const templates:Layout[]=[
+ {id:"none",name:"No layout",kind:"none",rows:1,columns:1,gap:8,priority:60},
+ {id:"focus",name:"Focus",kind:"focus",rows:1,columns:3,gap:8,priority:60},
+ {id:"columns",name:"Columns",kind:"columns",rows:1,columns:3,gap:8,priority:60},
+ {id:"rows",name:"Rows",kind:"rows",rows:3,columns:1,gap:8,priority:60},
+ {id:"grid",name:"Grid",kind:"grid",rows:2,columns:2,gap:8,priority:60},
+ {id:"priority",name:"Priority Grid",kind:"priority",rows:1,columns:3,gap:8,priority:60},
+];
 /** Six common Windows 11 Snap patterns, represented as KUtilities zones. */
 export const windowsSnapPresets:Layout[]=[
  {id:"snap-halves",name:"2 คอลัมน์เท่ากัน",kind:"columns",rows:1,columns:2,gap:8,priority:50},
@@ -38,4 +47,17 @@ export function generate(layout:Layout):Zone[]{
   case "main_top":return [{x:0,y:0,width:10000,height:main},{x:0,y:main,width:5000,height:other},{x:5000,y:main,width:5000,height:other}];
   case "main_bottom":return [{x:0,y:0,width:5000,height:other},{x:5000,y:0,width:5000,height:other},{x:0,y:other,width:10000,height:main}];
  }
+}
+
+/** Keep the first equivalent preset, while retaining aliases for saved selections. */
+export function uniquePresetLayouts(presets:Layout[]):{layouts:Layout[];canonicalIds:Record<string,string>} {
+ const layouts:Layout[]=[];const canonicalIds:Record<string,string>={};const seen=new Map<string,string>();
+ for(const preset of presets){
+  const zones=generate(preset).map(zone=>[zone.x,zone.y,zone.width,zone.height].join(",")).sort();
+  const signature=JSON.stringify([preset.kind,preset.gap,zones]);
+  const canonical=seen.get(signature);
+  canonicalIds[preset.id]=canonical??preset.id;
+  if(!canonical){seen.set(signature,preset.id);layouts.push(preset)}
+ }
+ return {layouts,canonicalIds};
 }

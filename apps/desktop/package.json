@@ -8,7 +8,8 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "tauri": "tauri",
-    "test:zones": "node --experimental-strip-types tests/zones.test.mjs"
+    "test:zones": "node --experimental-strip-types tests/zones.test.mjs",
+    "test:cleanup": "node --experimental-strip-types --test tests/windows-cleanup-refresh.test.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.0.0",
