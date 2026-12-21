@@ -1,3 +1,4 @@
+import { CacheManager } from "./CacheManager";
 import { ThirdPartyCredits } from "../../shared/dependencies/ThirdPartyCredits";
 import { Box, PanelTop, Sparkles } from "lucide-react";
 import { t } from "../../shared/preferences/preference-store";
@@ -10,7 +11,7 @@ export function HomeDashboard({transitioning,barBusy,onOpen,onChangeBar,backgrou
  return <div className="shell mx-auto max-w-[1100px] px-6 pb-12 pt-8 md:px-12 md:pt-12">
       <header className="flex items-center justify-between gap-4 border-b border-white/[0.09] pb-7">
         <div className="flex items-center gap-3.5"><div className="brand-icon"><Box size={23} strokeWidth={1.8}/></div><div><div className="flex items-center gap-2"><h1 className="text-xl font-semibold tracking-tight">KUtilities</h1><span className="version">EARLY ACCESS</span></div><p className="mt-0.5 text-[13px] text-zinc-500">Rust-powered Windows productivity suite</p></div></div>
-        <div className="home-window-controls"><button className="mini-enter" disabled={transitioning||barBusy} onClick={()=>void onChangeBar("horizontal")}><PanelTop size={16}/>{t("แถบเครื่องมือเล็ก")}</button><PreferencesControls/></div>
+        <div className="home-window-controls"><button className="mini-enter" disabled={transitioning||barBusy} onClick={()=>void onChangeBar("horizontal")}><PanelTop size={16}/>{t("แถบเครื่องมือเล็ก")}</button><CacheManager/><PreferencesControls/></div>
       </header>
       <section className="intro"><div className="eyebrow"><Sparkles size={13}/> YOUR EVERYDAY TOOLKIT</div><h2>Everything you need,<br/><span>one place.</span></h2><p>{t("เครื่องมือเล็ก ๆ ที่ช่วยให้ทุกวันของคุณง่ายขึ้น")}</p></section>
       <div className="mb-4 flex items-end justify-between"><div><h3 className="text-sm font-semibold text-zinc-200">{t("เครื่องมือทั้งหมด")}</h3><p className="mt-1 text-xs text-zinc-500">{t("เลือกเครื่องมือเพื่อเริ่มใช้งาน")}</p></div><span className="text-xs text-zinc-600">{tools.length} utilities</span></div>

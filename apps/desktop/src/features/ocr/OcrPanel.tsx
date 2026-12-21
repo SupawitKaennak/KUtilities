@@ -1,8 +1,7 @@
-import { peekCompletedInpaint, saveCompletedInpaint, takeCompletedInpaint } from "./completed-inpaint";
 import { invoke as invokeRaw } from "@tauri-apps/api/core";
 import { DependencyNotice } from "../../shared/dependencies/DependencyNotice";
 import SdxlSettings from "./SdxlSettings";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ClipboardPaste, ImagePlus, Scan, Download, Languages, Copy } from "lucide-react";
 import { t } from "../../shared/preferences/preference-store";
@@ -10,6 +9,8 @@ import { useToolCall } from "../../shared/runtime/tool-runtime";
 import { usePanelTask } from "../../shared/ui/usePanelTask";
 import { PanelFeedback } from "../../shared/ui/PanelFeedback";
 import { renderImage } from "./render";
+import { beginInpaintWorkspace, clearInpaintWorkspace, completeInpaintWorkspace, failInpaintWorkspace, getInpaintWorkspace, restoreInpaintImage, subscribeInpaintWorkspace, updateInpaintWorkspace } from "./inpaint-workspace";
+import { getOcrDraft, setOcrDraft, updateOcrDraft } from "./draft-workspace";
 import type { OcrResult, TextBlock } from "./types";
 
 const readBase64=(blob:Blob)=>new Promise<string>((resolve,reject)=>{const r=new FileReader();r.onerror=()=>reject(new Error("Unable to read image"));r.onload=()=>resolve(String(r.result).split(",")[1]);r.readAsDataURL(blob)});
@@ -17,37 +18,80 @@ const loadImage=(url:string)=>new Promise<HTMLImageElement>((resolve,reject)=>{c
 const sleep=(ms:number)=>new Promise(resolve=>setTimeout(resolve,ms));
 
 export default function OcrPanel(){
- const call=useToolCall(), task=usePanelTask();
+ const call=useToolCall(),task=usePanelTask();
+ const workspace=useSyncExternalStore(subscribeInpaintWorkspace,getInpaintWorkspace,getInpaintWorkspace);
  const [source,setSource]=useState(""),[language,setLanguage]=useState("multi"),[target,setTarget]=useState("th"),[blocks,setBlocks]=useState<TextBlock[]>([]),[view,setView]=useState(true);
- const [backgroundResult,setBackgroundResult]=useState(!!peekCompletedInpaint());
- const [cleanVersion,setCleanVersion]=useState(0);const cleanedRef=useRef<HTMLImageElement|null>(null);
- const [paddleReady,setPaddleReady]=useState<boolean|undefined>();const [inpainting,setInpainting]=useState(false);
- const [capture,setCapture]=useState(false);const generation=useRef(0),fileRef=useRef<HTMLInputElement>(null),canvasRef=useRef<HTMLCanvasElement>(null),imageRef=useRef<HTMLImageElement|null>(null),urlRef=useRef("");
- useEffect(()=>{const done=()=>setBackgroundResult(true);window.addEventListener("kutilities-sdxl-complete",done);return()=>window.removeEventListener("kutilities-sdxl-complete",done)},[]);
+ const [cleanVersion,setCleanVersion]=useState(0),[paddleReady,setPaddleReady]=useState<boolean|undefined>(),[capture,setCapture]=useState(false);
+ const generation=useRef(0),fileRef=useRef<HTMLInputElement>(null),canvasRef=useRef<HTMLCanvasElement>(null),imageRef=useRef<HTMLImageElement|null>(null),cleanedRef=useRef<HTMLImageElement|null>(null),urlRef=useRef(""),viewJob=useRef<number|null>(null);
+ const inpainting=workspace?.status==="running",busy=task.busy||inpainting;
+ const currentWorkspace=workspace&&workspace.id===viewJob.current?workspace:null;
+
  useEffect(()=>{let alive=true;void call<{thai:boolean;multi:boolean}>("paddle_models_status").then(v=>{if(alive)setPaddleReady(v.thai&&v.multi)}).catch(()=>{if(alive)setPaddleReady(false)});return()=>{alive=false}},[]);
  useEffect(()=>()=>{generation.current++;if(urlRef.current)URL.revokeObjectURL(urlRef.current)},[]);
+
+ // Restore a normal OCR draft without storing images on disk. Inpaint jobs take priority.
+ useEffect(()=>{
+  if(getInpaintWorkspace()||imageRef.current)return;
+  const draft=getOcrDraft();if(!draft)return;
+  const url=URL.createObjectURL(draft.blob),revision=generation.current;let alive=true;
+  void loadImage(url).then(img=>{if(!alive||generation.current!==revision||imageRef.current){URL.revokeObjectURL(url);return}
+   urlRef.current=url;imageRef.current=img;setSource(url);setBlocks(draft.blocks);setLanguage(draft.language);setTarget(draft.target);setView(draft.view);
+  }).catch(()=>URL.revokeObjectURL(url));
+  return()=>{alive=false};
+ },[]);
+
+ // A running (or just-completed) job owns a session-only image snapshot. Reopen it automatically.
+ useEffect(()=>{
+  if(!workspace||imageRef.current)return;
+  const id=workspace.id,revision=generation.current;let alive=true;
+  void restoreInpaintImage(id,loadImage,()=>alive&&generation.current===revision&&!imageRef.current,(img,latest)=>{
+   generation.current++;viewJob.current=id;imageRef.current=img;cleanedRef.current=null;
+   setSource(latest.source);setBlocks(latest.blocks);setLanguage(latest.language);setTarget(latest.target);setView(latest.view);setCleanVersion(v=>v+1);
+  }).catch(e=>{if(alive)task.setError(String(e))});
+  return()=>{alive=false};
+ },[workspace?.id]);
+
+ // A changed mask invalidates the old inpaint result; keep the image and edits for a retry.
+ useEffect(()=>{
+  if(workspace?.id===viewJob.current&&workspace?.status==="needs-retry"&&cleanedRef.current){cleanedRef.current=null;setCleanVersion(v=>v+1)}
+ },[workspace?.id,workspace?.status]);
+
+ // Apply only the result belonging to the image currently displayed; text edits are retained.
+ useEffect(()=>{
+  if(!workspace||workspace.id!==viewJob.current||workspace.status!=="complete"||!workspace.cleaned)return;
+  const id=workspace.id,cleaned=workspace.cleaned,revision=generation.current;let alive=true;
+  void loadImage(cleaned).then(img=>{
+   const latest=getInpaintWorkspace();
+   if(!alive||generation.current!==revision||viewJob.current!==id||latest?.id!==id||latest.cleaned!==cleaned)return;
+   cleanedRef.current=img;setCleanVersion(v=>v+1);
+  }).catch(e=>{if(alive)task.setError(String(e))});
+  return()=>{alive=false};
+ },[workspace?.id,workspace?.status,workspace?.cleaned,source]);
+
  const translate=async(items:TextBlock[],id:number)=>{
   if(!items.length)return;
   const result=await call<string[]>("translate_google",{texts:items.map(b=>b.text.replace(/[\r\n]+/g," ")),target});
-  if(generation.current===id)setBlocks(items.map((b,i)=>({...b,translation:result[i]??""})));
+  if(generation.current===id){const next=items.map((b,i)=>({...b,translation:result[i]??""}));setBlocks(next);updateOcrDraft({blocks:next});if(viewJob.current!==null)updateInpaintWorkspace(viewJob.current,{blocks:next})}
  };
  const process=async(blob:Blob)=>{
+  if(getInpaintWorkspace()?.status==="running")throw new Error(t("รอให้ SDXL ทำงานเสร็จก่อนเปลี่ยนภาพ"));
   if(blob.size>24*1024*1024)throw new Error(t("ภาพใหญ่เกิน 24 MB"));
-  const id=++generation.current;const url=URL.createObjectURL(blob);
+  const id=++generation.current,url=URL.createObjectURL(blob);
   let img:HTMLImageElement;try{img=await loadImage(url)}catch(e){URL.revokeObjectURL(url);throw e}
   if(img.naturalWidth*img.naturalHeight>16000000){URL.revokeObjectURL(url);throw new Error(t("ภาพใหญ่เกิน 16 ล้านพิกเซล"))}
   if(generation.current!==id){URL.revokeObjectURL(url);return}
-  if(urlRef.current)URL.revokeObjectURL(urlRef.current);urlRef.current=url;imageRef.current=img;cleanedRef.current=null;setCleanVersion(v=>v+1);setSource(url);setBlocks([]);setView(true);
-  const data=await readBase64(blob);const result=await call<OcrResult[]>("paddle_ocr",{image:data,language});
+  clearInpaintWorkspace();viewJob.current=null;if(urlRef.current)URL.revokeObjectURL(urlRef.current);
+  urlRef.current=url;imageRef.current=img;cleanedRef.current=null;setOcrDraft({blob,blocks:[],language,target,view:true});setCleanVersion(v=>v+1);setSource(url);setBlocks([]);setView(true);
+  const data=await readBase64(blob),result=await call<OcrResult[]>("paddle_ocr",{image:data,language});
   if(generation.current!==id)return;
-  const items=result.map(b=>({...b,translation:"",color:"",border:""}));setBlocks(items);
+  const items=result.map(b=>({...b,translation:"",color:"",border:""}));setBlocks(items);updateOcrDraft({blocks:items});
   if(!items.length){task.setMessage(t("ไม่พบข้อความในภาพ"));return}
   await translate(items,id);
  };
  useEffect(()=>{const handle=(event:ClipboardEvent)=>{
-  if(task.busy)return;const el=event.target as HTMLElement;if(el?.closest("input, textarea, [contenteditable=true]"))return;
+  if(busy)return;const el=event.target as HTMLElement;if(el?.closest("input, textarea, [contenteditable=true]"))return;
   const image=Array.from(event.clipboardData?.files??[]).find(f=>f.type.startsWith("image/"));if(image){event.preventDefault();void task.run(()=>process(image))}
- };window.addEventListener("paste",handle);return()=>window.removeEventListener("paste",handle)},[language,target,task.busy]);
+ };window.addEventListener("paste",handle);return()=>window.removeEventListener("paste",handle)},[language,target,busy]);
  useEffect(()=>{if(!imageRef.current||!canvasRef.current)return;const output=renderImage(imageRef.current,blocks,view,cleanedRef.current);const canvas=canvasRef.current;canvas.width=output.width;canvas.height=output.height;canvas.getContext("2d")?.drawImage(output,0,0)},[source,blocks,view,cleanVersion]);
  const fromClipboard=()=>task.run(async()=>{const bytes=await call<ArrayBuffer>("ocr_clipboard_png");await process(new Blob([bytes],{type:"image/png"}))});
  const screen=()=>task.run(async()=>{
@@ -58,25 +102,40 @@ export default function OcrPanel(){
    const bytes=await call<ArrayBuffer>("ocr_clipboard_png");await win.unminimize();await win.setFocus();setCapture(false);await process(new Blob([bytes],{type:"image/png"}));
   }finally{setCapture(false);await win.unminimize();await win.setFocus()}
  });
- const update=(i:number,patch:Partial<TextBlock>)=>{if(patch.translation!==undefined&&!!patch.translation.trim()!==!!blocks[i].translation.trim()){cleanedRef.current=null;setCleanVersion(v=>v+1)}setBlocks(old=>old.map((b,n)=>n===i?{...b,...patch}:b))};
- const runInpaint=()=>task.run(async()=>{setInpainting(true);try{const img=imageRef.current;if(!img)throw new Error("No source image");const id=generation.current;
-  const picture=document.createElement("canvas");picture.width=img.naturalWidth;picture.height=img.naturalHeight;const pc=picture.getContext("2d");if(!pc)throw new Error("Canvas unavailable");pc.drawImage(img,0,0);
-  const mask=document.createElement("canvas");mask.width=picture.width;mask.height=picture.height;const mc=mask.getContext("2d");if(!mc)throw new Error("Canvas unavailable");mc.fillStyle="black";mc.fillRect(0,0,mask.width,mask.height);mc.fillStyle="white";mc.strokeStyle="white";mc.lineWidth=4;mc.lineJoin="round";
-  blocks.filter(b=>b.translation.trim()).forEach(b=>{mc.beginPath();b.quad.forEach((p,i)=>i?mc.lineTo(p[0],p[1]):mc.moveTo(p[0],p[1]));mc.closePath();mc.fill();mc.stroke()});
-  const pictureData=picture.toDataURL("image/png");const output=await invokeRaw<string>("sdxl_inpaint",{image:pictureData.split(",")[1],mask:mask.toDataURL("image/png").split(",")[1]});if(generation.current!==id){saveCompletedInpaint({source:pictureData,cleaned:`data:image/png;base64,${output}`,blocks});return}const cleaned=await loadImage(`data:image/png;base64,${output}`);if(generation.current!==id){saveCompletedInpaint({source:pictureData,cleaned:`data:image/png;base64,${output}`,blocks});return;}cleanedRef.current=cleaned;setCleanVersion(v=>v+1);task.setMessage(t("เติมพื้นหลังเสร็จแล้ว"));
- }finally{setInpainting(false)} });
- const restoreBackground=()=>task.run(async()=>{const saved=peekCompletedInpaint();if(!saved)return;const [original,cleaned]=await Promise.all([loadImage(saved.source),loadImage(saved.cleaned)]);generation.current++;if(urlRef.current)URL.revokeObjectURL(urlRef.current);urlRef.current="";imageRef.current=original;cleanedRef.current=cleaned;setSource(saved.source);setBlocks(saved.blocks);setView(true);setCleanVersion(v=>v+1);takeCompletedInpaint();setBackgroundResult(false)});
+ const update=(i:number,patch:Partial<TextBlock>)=>{
+  const next=blocks.map((b,n)=>n===i?{...b,...patch}:b);
+  if(patch.translation!==undefined&&!!patch.translation.trim()!==!!blocks[i].translation.trim()){cleanedRef.current=null;setCleanVersion(v=>v+1)}
+  setBlocks(next);updateOcrDraft({blocks:next});if(viewJob.current!==null)updateInpaintWorkspace(viewJob.current,{blocks:next});
+ };
+ const runInpaint=()=>{
+  try{
+   if(getInpaintWorkspace()?.status==="running")return;
+   const img=imageRef.current;if(!img)throw new Error("No source image");
+   const picture=document.createElement("canvas");picture.width=img.naturalWidth;picture.height=img.naturalHeight;const pc=picture.getContext("2d");if(!pc)throw new Error("Canvas unavailable");pc.drawImage(img,0,0);
+   const mask=document.createElement("canvas");mask.width=picture.width;mask.height=picture.height;const mc=mask.getContext("2d");if(!mc)throw new Error("Canvas unavailable");mc.fillStyle="black";mc.fillRect(0,0,mask.width,mask.height);mc.fillStyle="white";mc.strokeStyle="white";mc.lineWidth=4;mc.lineJoin="round";
+   blocks.filter(b=>b.translation.trim()).forEach(b=>{mc.beginPath();b.quad.forEach((p,i)=>i?mc.lineTo(p[0],p[1]):mc.moveTo(p[0],p[1]));mc.closePath();mc.fill();mc.stroke()});
+   const pictureData=picture.toDataURL("image/png"),maskData=mask.toDataURL("image/png");
+   const jobId=beginInpaintWorkspace({source:pictureData,blocks,language,target,view});viewJob.current=jobId;task.setError("");task.setMessage("");
+   void invokeRaw<string>("sdxl_inpaint",{image:pictureData.split(",")[1],mask:maskData.split(",")[1]})
+    .then(output=>completeInpaintWorkspace(jobId,`data:image/png;base64,${output}`))
+    .catch(error=>failInpaintWorkspace(jobId,String(error)));
+  }catch(e){task.setError(String(e))}
+ };
  const download=()=>{if(!imageRef.current)return;renderImage(imageRef.current,blocks,true,cleanedRef.current).toBlob(blob=>{if(!blob)return;const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="kutilities-translated.png";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)},"image/png")};
+ const changeLanguage=(value:string)=>{setLanguage(value);updateOcrDraft({language:value});if(viewJob.current!==null)updateInpaintWorkspace(viewJob.current,{language:value})};
+ const changeTarget=(value:string)=>{setTarget(value);updateOcrDraft({target:value});if(viewJob.current!==null)updateInpaintWorkspace(viewJob.current,{target:value})};
+ const toggleView=()=>{const next=!view;setView(next);updateOcrDraft({view:next});if(viewJob.current!==null)updateInpaintWorkspace(viewJob.current,{view:next})};
+ const workspaceMessage=currentWorkspace?.status==="complete"?t("เติมพื้นหลังเสร็จแล้ว"):currentWorkspace?.status==="needs-retry"?t("ตำแหน่งข้อความเปลี่ยน กรุณาประมวลผล SDXL ใหม่"):"";
+ const workspaceError=currentWorkspace?.status==="failed"?currentWorkspace.error:"";
  return <div className="ocr-workspace">
   <p className="hint">{t("วางภาพด้วย Ctrl+V เลือกไฟล์ หรือจับภาพหน้าจอ · อ่านภาพในเครื่องด้วย PaddleOCR และส่งเฉพาะข้อความไปแปลกับ Google Translate")}</p>
-  <div className="ocr-toolbar"><button className="secondary" disabled={task.busy} onClick={()=>fileRef.current?.click()}><ImagePlus size={15}/>{t("เลือกภาพ")}</button><input ref={fileRef} type="file" accept="image/*" hidden onChange={e=>{const f=e.target.files?.[0];e.target.value="";if(f)void task.run(()=>process(f))}}/><button className="secondary" disabled={task.busy} onClick={()=>void fromClipboard()}><ClipboardPaste size={15}/>{t("วางภาพ")}</button><button className="secondary" disabled={task.busy} onClick={()=>void screen()}><Scan size={15}/>{t("จับภาพหน้าจอ")}</button></div>
-  <div className="ocr-settings"><label>{t("ภาษาต้นฉบับ (OCR)")}<select value={language} disabled={task.busy} onChange={e=>setLanguage(e.target.value)}><option value="multi">English / 日本語 / 中文</option><option value="thai">ไทย / English</option></select></label><label>{t("แปลเป็น")}<select value={target} disabled={task.busy} onChange={e=>setTarget(e.target.value)}><option value="th">ไทย</option><option value="en">English</option><option value="ja">日本語</option><option value="zh-CN">中文</option><option value="ko">한국어</option><option value="fr">Français</option><option value="de">Deutsch</option><option value="es">Español</option></select></label><button className="primary" disabled={task.busy||!blocks.length} onClick={()=>void task.run(()=>translate(blocks,generation.current))}><Languages size={15}/>{t("แปลอีกครั้ง")}</button></div>
+  <div className="ocr-toolbar"><button className="secondary" disabled={busy} onClick={()=>fileRef.current?.click()}><ImagePlus size={15}/>{t("เลือกภาพ")}</button><input ref={fileRef} type="file" accept="image/*" hidden onChange={e=>{const f=e.target.files?.[0];e.target.value="";if(f)void task.run(()=>process(f))}}/><button className="secondary" disabled={busy} onClick={()=>void fromClipboard()}><ClipboardPaste size={15}/>{t("วางภาพ")}</button><button className="secondary" disabled={busy} onClick={()=>void screen()}><Scan size={15}/>{t("จับภาพหน้าจอ")}</button></div>
+  <div className="ocr-settings"><label>{t("ภาษาต้นฉบับ (OCR)")}<select value={language} disabled={busy} onChange={e=>changeLanguage(e.target.value)}><option value="multi">English / 日本語 / 中文</option><option value="thai">ไทย / English</option></select></label><label>{t("แปลเป็น")}<select value={target} disabled={busy} onChange={e=>changeTarget(e.target.value)}><option value="th">ไทย</option><option value="en">English</option><option value="ja">日本語</option><option value="zh-CN">中文</option><option value="ko">한국어</option><option value="fr">Français</option><option value="de">Deutsch</option><option value="es">Español</option></select></label><button className="primary" disabled={busy||!blocks.length} onClick={()=>void task.run(()=>translate(blocks,generation.current))}><Languages size={15}/>{t("แปลอีกครั้ง")}</button></div>
   <DependencyNotice owner="ocr" items={[{id:"paddleocr",name:"PaddleOCR ONNX",purpose:"โมเดลอ่านข้อความในเครื่อง",installed:paddleReady}]}/>
-  {backgroundResult&&<button className="secondary" disabled={task.busy} onClick={()=>void restoreBackground()}>{t("เปิดผล SDXL ที่ทำงานเบื้องหลัง")}</button>}
-  <SdxlSettings ready={!!source&&blocks.some(b=>!!b.translation.trim())} busy={task.busy} onInpaint={()=>void runInpaint()}/>
-  {task.busy&&<p className="hint">{capture?t("เลือกพื้นที่ด้วยเครื่องมือจับภาพ Windows…"):inpainting?t("กำลังเติมพื้นหลังด้วย SDXL อาจใช้เวลาหลายนาที…"):t("กำลังอ่านข้อความและแปล…")}</p>}
-  <PanelFeedback message={task.message} error={task.error}/>
-  {source?<><div className="ocr-preview-header"><strong>{t("ภาพตัวอย่าง")}</strong><div><button className="secondary" onClick={()=>setView(!view)}>{view?t("ดูภาพต้นฉบับ"):t("ดูภาพแปล")}</button><button className="secondary" onClick={download}><Download size={14}/>{t("บันทึก PNG")}</button></div></div><div className="ocr-preview"><canvas ref={canvasRef}/></div><p className="hint">{t("ตำแหน่ง มุม สี และพื้นหลังเป็นค่าประมาณ ตรวจสอบและแก้ไขก่อนบันทึก")}</p></>:<div className="ocr-empty"><ImagePlus size={28}/><strong>{t("วางภาพที่นี่ด้วย Ctrl+V")}</strong><span>{t("หรือเลือกภาพ / จับภาพหน้าจอ")}</span></div>}
+  <SdxlSettings ready={!!source&&blocks.some(b=>!!b.translation.trim())} busy={busy} onInpaint={runInpaint}/>
+  {busy&&<p className="hint">{capture?t("เลือกพื้นที่ด้วยเครื่องมือจับภาพ Windows…"):inpainting?t("กำลังเติมพื้นหลังด้วย SDXL อาจใช้เวลาหลายนาที…"):t("กำลังอ่านข้อความและแปล…")}</p>}
+  <PanelFeedback message={task.message||workspaceMessage} error={task.error||workspaceError}/>
+  {source?<><div className="ocr-preview-header"><strong>{t("ภาพตัวอย่าง")}</strong><div><button className="secondary" onClick={toggleView}>{view?t("ดูภาพต้นฉบับ"):t("ดูภาพแปล")}</button><button className="secondary" onClick={download}><Download size={14}/>{t("บันทึก PNG")}</button></div></div><div className="ocr-preview"><canvas ref={canvasRef}/></div><p className="hint">{t("ตำแหน่ง มุม สี และพื้นหลังเป็นค่าประมาณ ตรวจสอบและแก้ไขก่อนบันทึก")}</p></>:<div className="ocr-empty"><ImagePlus size={28}/><strong>{t("วางภาพที่นี่ด้วย Ctrl+V")}</strong><span>{t("หรือเลือกภาพ / จับภาพหน้าจอ")}</span></div>}
   {!!blocks.length&&<section className="ocr-blocks"><div className="ocr-preview-header"><strong>{t("ข้อความที่ตรวจพบ")} ({blocks.length})</strong><button className="secondary" onClick={()=>void call("write_clipboard",{text:blocks.map(b=>b.text).join("\n")})}><Copy size={14}/>{t("คัดลอกต้นฉบับ")}</button></div>{blocks.map((b,i)=><div className="ocr-block" key={i}><div className="ocr-block-original"><span>{i+1}</span><p>{b.text}</p><small>{Math.round(b.confidence*100)}%</small></div><div className="ocr-block-edit"><input value={b.translation} placeholder={t("ใส่คำแปล")} onChange={e=>update(i,{translation:e.target.value})}/><label title={t("สีตัวอักษร")}><input type="color" value={b.color||"#ffffff"} onChange={e=>update(i,{color:e.target.value})}/></label><label title={t("สีขอบตัวอักษร")}><input type="color" value={b.border||"#000000"} onChange={e=>update(i,{border:e.target.value})}/></label></div></div>)}</section>}
  </div>;
 }

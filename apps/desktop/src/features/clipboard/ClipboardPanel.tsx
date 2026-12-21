@@ -1,3 +1,4 @@
+import { sessionCache } from "../../shared/cache/session-cache";
 import { DependencyNotice } from "../../shared/dependencies/DependencyNotice";
 import { stoppedTool } from "../../shared/background/background-actions";
 import { t } from "../../shared/preferences/preference-store";
@@ -7,12 +8,15 @@ import { ThumbnailQueue } from "./clipboard-thumbnails";
 import { ArrowDownToLine, ArrowUpFromLine, Clipboard, Image, MoreHorizontal, Pin, Search, Trash2 } from "lucide-react";
 
 const thumbnailQueue=new ThumbnailQueue(2);
+let thumbnailGeneration=0;
+const invalidateThumbnails=()=>{thumbnailGeneration++;sessionCache.clear("Clipboard")};
+const toDataUrl=(data:ArrayBuffer)=>new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onerror=()=>reject(new Error("Cannot read thumbnail"));reader.onload=()=>resolve(String(reader.result));reader.readAsDataURL(new Blob([data],{type:"image/png"}))});
 type Item={id:number;kind:string;text:string;width:number;height:number;created_at:string;category:string;pinned:boolean};
 type WatchStatus={enabled:boolean;error:string|null};
 function ClipboardImage({id,width,height,invoke}:{id:number;width:number;height:number;invoke:ToolInvoke}){
  const [src,setSrc]=useState("");const [failed,setFailed]=useState(false);const [visible,setVisible]=useState(false);const holder=useRef<HTMLDivElement>(null);
  useEffect(()=>{const element=holder.current;if(!element)return;if(typeof IntersectionObserver==="undefined"){setVisible(true);return}const observer=new IntersectionObserver(entries=>{if(entries.some(entry=>entry.isIntersecting)){setVisible(true);observer.disconnect()}},{rootMargin:"100px"});observer.observe(element);return()=>observer.disconnect()},[]);
- useEffect(()=>{if(!visible)return;let alive=true;let url="";const cancel=thumbnailQueue.schedule(async()=>{try{const data=await invoke<ArrayBuffer>("clipboard_history_thumbnail",{id});if(!alive)return;url=URL.createObjectURL(new Blob([data],{type:"image/png"}));setSrc(url)}catch{if(alive)setFailed(true)}});return()=>{alive=false;cancel();if(url)URL.revokeObjectURL(url)}},[id,invoke,visible]);
+ useEffect(()=>{if(!visible)return;let alive=true;const generation=thumbnailGeneration;const key=String(id),cached=sessionCache.get<string>("Clipboard",key);if(cached){setSrc(cached);return}const cancel=thumbnailQueue.schedule(async()=>{try{const data=await invoke<ArrayBuffer>("clipboard_history_thumbnail",{id});const url=await toDataUrl(data);if(!alive||generation!==thumbnailGeneration)return;sessionCache.set("Clipboard",key,url,10*60*1000);setSrc(url)}catch{if(alive)setFailed(true)}});return()=>{alive=false;cancel()}},[id,invoke,visible]);
  return <div ref={holder} className="clipboard-preview">{failed?<div className="clipboard-image-placeholder"><Image size={18}/>{t("แสดงภาพตัวอย่างไม่ได้")}</div>:src?<img className="clipboard-image" src={src} alt={t("ภาพจากคลิปบอร์ด {0} × {1}",width,height)}/>:<div className="clipboard-image-placeholder"><Image size={18}/>{t("กำลังโหลด…")}</div>}</div>;
 }
 export default function ClipboardPanel(){
@@ -29,8 +33,8 @@ export default function ClipboardPanel(){
  const visible=items.filter(item=>filter==="all"||item.category===filter);
  const copy=(item:Item)=>void run(async()=>{await invoke("clipboard_history_restore",{id:item.id});setSelected(item.id);if(item.kind==="text")setText(item.text);setMessage(t("คัดลอกแล้ว สามารถวางในโปรแกรมที่ต้องการ"))});
  const pin=(item:Item)=>void run(async()=>{await invoke("clipboard_history_pin",{id:item.id,pinned:!item.pinned});await refresh(query)});
- const remove=(item:Item)=>void run(async()=>{await invoke("clipboard_history_delete",{id:item.id});if(selected===item.id)setSelected(null);await refresh(query)});
- const clear=()=>{if(!window.confirm(t("ล้างรายการที่ไม่ได้ปักหมุดทั้งหมดหรือไม่? รายการที่ปักหมุดจะยังอยู่")))return;void run(async()=>{await invoke("clipboard_history_clear");setSelected(null);await refresh(query);setMessage(t("ล้างรายการที่ไม่ได้ปักหมุดแล้ว"))})};
+ const remove=(item:Item)=>void run(async()=>{await invoke("clipboard_history_delete",{id:item.id});invalidateThumbnails();if(selected===item.id)setSelected(null);await refresh(query)});
+ const clear=()=>{if(!window.confirm(t("ล้างรายการที่ไม่ได้ปักหมุดทั้งหมดหรือไม่? รายการที่ปักหมุดจะยังอยู่")))return;void run(async()=>{await invoke("clipboard_history_clear");invalidateThumbnails();setSelected(null);await refresh(query);setMessage(t("ล้างรายการที่ไม่ได้ปักหมุดแล้ว"))})};
  return <div className="clipboard-panel">
   <p className="clipboard-intro">{t("ประวัติที่ KUtilities เก็บในเครื่อง ไม่ได้เข้ารหัส · เปิดติดตามเพื่อเก็บข้อความและภาพอัตโนมัติ")}</p>
   <label className="clipboard-watch"><input type="checkbox" checked={watch} disabled={busy} onChange={e=>{const enabled=e.target.checked;void run(async()=>{await invoke("clipboard_watch_set",{enabled});await refreshWatch();await refresh(query)})}}/><span>{t("เก็บคลิปบอร์ดอัตโนมัติ")}</span></label>
