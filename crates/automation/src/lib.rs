@@ -31,7 +31,7 @@ enum EventKind {
     Key(u8, bool),
     Mouse(u8, bool),
 }
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Deserialize, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RecordingOptions {
     pub keys: Vec<u8>,
@@ -68,14 +68,21 @@ impl RecordingOptions {
         }
     }
 }
-/// A chord of keys held together after an optional delay.
-#[derive(Clone, Deserialize)]
+/// Key chords; repeated keys start a new chord after the preceding chord.
+#[derive(Clone, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct KeyPattern {
     pub keys: Vec<u8>,
     pub delay_ms: u64,
     pub hold_ms: u64,
+    #[serde(default)]
+    pub hold_first: bool,
+    #[serde(default)]
+    pub steps: Vec<KeyStep>,
 }
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KeyStep { pub delay_ms: u64, pub hold_ms: u64 }
 
 fn pattern_events(patterns: &[KeyPattern]) -> Result<Vec<Event>, String> {
     if patterns.is_empty() || patterns.len() > 100 {
@@ -90,20 +97,46 @@ fn pattern_events(patterns: &[KeyPattern]) -> Result<Vec<Event>, String> {
         {
             return Err("แพตเทิร์นต้องมี 1–20 ปุ่ม เวลาหน่วง 0–60000 และเวลากดค้าง 1–60000 ms".into());
         }
-        let mut unique = pattern.keys.clone();
-        unique.sort_unstable();
-        unique.dedup();
-        if unique.len() != pattern.keys.len() {
-            return Err("ปุ่มในแพตเทิร์นต้องไม่ซ้ำกัน".into());
+        if pattern.hold_first {
+            let first = pattern.keys[0];
+            if pattern.keys[1..].contains(&first) || (!pattern.steps.is_empty() && pattern.steps.len() != pattern.keys.len()) {
+                return Err("ปุ่มแรกที่กดค้างต้องไม่ซ้ำ และต้องกำหนดเวลาให้ครบทุกปุ่ม".into());
+            }
+            if pattern.steps.iter().any(|step| step.delay_ms > 60_000 || !(1..=60_000).contains(&step.hold_ms)) {
+                return Err("เวลาของแต่ละปุ่มไม่ถูกต้อง".into());
+            }
+            let step_at = |index: usize| pattern.steps.get(index).cloned().unwrap_or(KeyStep {delay_ms:0,hold_ms:pattern.hold_ms});
+            let first_step = step_at(0);
+            time = time.checked_add(pattern.delay_ms).and_then(|v|v.checked_add(first_step.delay_ms)).filter(|&v|v<=300_000).ok_or("เวลารวมของแพตเทิร์นต้องไม่เกิน 5 นาที")?;
+            let first_down = time;
+            events.push(Event { ms: time, kind: EventKind::Key(first, true) });
+            for (index, &key) in pattern.keys.iter().enumerate().skip(1) {
+                let step = step_at(index);
+                time = time.checked_add(step.delay_ms).filter(|&v|v<=300_000).ok_or("เวลารวมของแพตเทิร์นต้องไม่เกิน 5 นาที")?;
+                events.push(Event { ms: time, kind: EventKind::Key(key, true) });
+                time = time.checked_add(step.hold_ms).filter(|&v|v<=300_000).ok_or("เวลารวมของแพตเทิร์นต้องไม่เกิน 5 นาที")?;
+                events.push(Event { ms: time, kind: EventKind::Key(key, false) });
+            }
+            time = time.max(first_down.checked_add(first_step.hold_ms).filter(|&v|v<=300_000).ok_or("เวลารวมของแพตเทิร์นต้องไม่เกิน 5 นาที")?);
+            events.push(Event { ms: time, kind: EventKind::Key(first, false) });
+            continue;
         }
-        time = time.checked_add(pattern.delay_ms).and_then(|v| v.checked_add(pattern.hold_ms))
-            .filter(|&v| v <= 300_000).ok_or("เวลารวมของแพตเทิร์นต้องไม่เกิน 5 นาที")?;
-        let start = time - pattern.hold_ms;
-        let mut keys = pattern.keys.clone();
-        // Modifiers must go down first and be released last for reliable chords.
-        keys.sort_by_key(|key| if matches!(key, 91 | 92 | 160..=165) { 0 } else { 1 });
-        for &key in &keys { events.push(Event { ms: start, kind: EventKind::Key(key, true) }); }
-        for &key in keys.iter().rev() { events.push(Event { ms: time, kind: EventKind::Key(key, false) }); }
+        // Repeating a key starts another chord, so each occurrence has a real
+        // release before its next key-down. Modifiers carry to subsequent chords.
+        let mut chords:Vec<Vec<u8>>=vec![Vec::new()];let mut modifiers=Vec::new();
+        for &key in &pattern.keys {
+            if chords.last().unwrap().contains(&key) {chords.push(modifiers.clone());}
+            if matches!(key,91|92|160..=165)&&!modifiers.contains(&key){modifiers.push(key)}
+            if !chords.last().unwrap().contains(&key){chords.last_mut().unwrap().push(key)}
+        }
+        time=time.checked_add(pattern.delay_ms).ok_or("เวลารวมของแพตเทิร์นต้องไม่เกิน 5 นาที")?;
+        for mut keys in chords {
+            keys.sort_by_key(|key| if matches!(key, 91 | 92 | 160..=165) { 0 } else { 1 });
+            let start=time;
+            time=time.checked_add(pattern.hold_ms).filter(|&v|v<=300_000).ok_or("เวลารวมของแพตเทิร์นต้องไม่เกิน 5 นาที")?;
+            for &key in &keys { events.push(Event { ms: start, kind: EventKind::Key(key, true) }); }
+            for &key in keys.iter().rev() { events.push(Event { ms: time, kind: EventKind::Key(key, false) }); }
+        }
     }
     Ok(events)
 }
@@ -414,9 +447,31 @@ impl Automation {
     pub fn validate_key_pattern(pattern: &KeyPattern) -> Result<(), String> {
         pattern_events(std::slice::from_ref(pattern)).map(|_| ())
     }
+    pub fn validate_key_patterns(patterns:&[KeyPattern])->Result<(),String>{pattern_events(patterns).map(|_|())}
+    /// Import the keyboard-only event format written by earlier releases.
+    pub fn patterns_from_legacy_json(data:&[u8])->Result<Vec<KeyPattern>,String>{
+        let events:Vec<Event>=serde_json::from_slice(data).map_err(|_|"ไฟล์ Keyboard JSON ไม่ถูกต้อง")?;
+        if events.is_empty()||events.len()>15_000{return Err("ไฟล์ Keyboard JSON ไม่ถูกต้อง".into())}
+        let mut out=Vec::new();let mut index=0;let mut end=0u64;
+        while index<events.len(){
+            let start=events[index].ms;if start<end{return Err("ไฟล์นี้ไม่ใช่ Keyboard Pattern ที่รองรับ".into())}
+            let mut keys=Vec::new();
+            while index<events.len()&&events[index].ms==start {match &events[index].kind{EventKind::Key(k,true)=>{if keys.contains(k){return Err("ไฟล์นี้มีปุ่มกดซ้ำโดยไม่ปล่อย".into())}keys.push(*k);index+=1},_=>break}}
+            if keys.is_empty()||index>=events.len(){return Err("ไฟล์นี้ไม่ใช่ Keyboard Pattern ที่รองรับ".into())}
+            let release=events[index].ms;let mut released=Vec::new();
+            while index<events.len()&&events[index].ms==release {match &events[index].kind{EventKind::Key(k,false)=>{if !keys.contains(k)||released.contains(k){return Err("ไฟล์นี้มีการปล่อยปุ่มไม่ถูกต้อง".into())}released.push(*k);index+=1},_=>break}}
+            if release<=start||released.len()!=keys.len(){return Err("ไฟล์นี้ไม่ใช่ Keyboard Pattern ที่รองรับ".into())}
+            out.push(KeyPattern{keys,delay_ms:start-end,hold_ms:release-start, ..Default::default()});end=release;
+        }
+        Self::validate_key_patterns(&out)?;Ok(out)
+    }
     /// Run one chord independently of the currently recorded macro.
     pub fn start_pattern_shortcut(self: &Arc<Self>, pattern: &KeyPattern, trigger_keys: Vec<i32>) -> Result<(), String> {
-        let events = pattern_events(std::slice::from_ref(pattern))?;
+        self.start_patterns_shortcut(std::slice::from_ref(pattern),1,0,trigger_keys)
+    }
+    pub fn start_patterns_shortcut(self:&Arc<Self>,patterns:&[KeyPattern],repeats:u32,delay_ms:u64,trigger_keys:Vec<i32>)->Result<(),String>{
+        if !(1..=100).contains(&repeats)||delay_ms>60_000{return Err("Repeat must be 1–100 and delay 0–60000 ms".into())}
+        let events = pattern_events(patterns)?;
         self.acquire(3)?;
         let state = Arc::clone(self);
         std::thread::spawn(move || {
@@ -433,8 +488,9 @@ impl Automation {
             }
             if !state.stopped() {
                 let _timer_resolution = TimerResolution::for_interval(1);
-                if let Err(error) = state.replay_events(&events, send_key, mouse_button, move_cursor) {
-                    state.set_error(Some(error));
+                for cycle in 0..repeats {
+                    if let Err(error) = state.replay_events(&events, send_key, mouse_button, move_cursor) {state.set_error(Some(error));break;}
+                    if state.stopped()||(cycle+1<repeats&&!state.wait(Duration::from_millis(delay_ms))){break}
                 }
             }
             state.mode.store(0, Ordering::Release);
@@ -951,8 +1007,8 @@ mod tests {
     #[test]
     fn patterns_compile_chords_with_delays_and_reject_invalid_sequences() {
         let patterns = vec![
-            KeyPattern { keys: vec![65, 162, 66], delay_ms: 25, hold_ms: 50 },
-            KeyPattern { keys: vec![67], delay_ms: 100, hold_ms: 10 },
+            KeyPattern { keys: vec![65, 162, 66], delay_ms: 25, hold_ms: 50, ..Default::default()},
+            KeyPattern { keys: vec![67], delay_ms: 100, hold_ms: 10, ..Default::default()},
         ];
         let events = pattern_events(&patterns).unwrap();
         let actual: Vec<_> = events.iter().map(|e| match e.kind {
@@ -963,21 +1019,46 @@ mod tests {
         let state = Automation::default();
         state.set_key_patterns(&patterns).unwrap();
         assert_eq!(state.status().events, 8);
-        assert!(state.set_key_patterns(&[KeyPattern {keys:vec![65,65],delay_ms:0,hold_ms:1}]).is_err());
-        assert!(state.set_key_patterns(&[KeyPattern {keys:vec![65],delay_ms:60_001,hold_ms:1}]).is_err());
-        assert!(state.set_key_patterns(&[KeyPattern {keys:vec![65],delay_ms:0,hold_ms:0}]).is_err());
+        let repeated=pattern_events(&[KeyPattern {keys:vec![162,65,65],delay_ms:0,hold_ms:10, ..Default::default()}]).unwrap();
+        let sent:Vec<_>=repeated.iter().map(|e|match e.kind{EventKind::Key(k,down)=>(e.ms,k,down),_=>panic!("expected key")}).collect();
+        assert_eq!(sent,vec![(0,162,true),(0,65,true),(10,65,false),(10,162,false),(10,162,true),(10,65,true),(20,65,false),(20,162,false)]);
+        assert!(state.set_key_patterns(&[KeyPattern {keys:vec![65],delay_ms:60_001,hold_ms:1, ..Default::default()}]).is_err());
+        assert!(state.set_key_patterns(&[KeyPattern {keys:vec![65],delay_ms:0,hold_ms:0, ..Default::default()}]).is_err());
         assert_eq!(state.status().events, 8, "invalid edits must not overwrite the macro");
         state.mode.store(3, Ordering::Release);
         assert!(state.set_key_patterns(&patterns).is_err());
         assert_eq!(state.status().events, 8);
+    }
+    #[test]
+    fn hold_first_key_while_playing_individually_timed_steps_and_release_on_stop() {
+        let pattern = KeyPattern {keys:vec![65,66,67],delay_ms:10,hold_ms:100,hold_first:true,steps:vec![
+            KeyStep{delay_ms:5,hold_ms:10},KeyStep{delay_ms:20,hold_ms:30},KeyStep{delay_ms:40,hold_ms:50},
+        ]};
+        let events = pattern_events(&[pattern.clone()]).unwrap();
+        let actual:Vec<_>=events.iter().map(|e|match e.kind{EventKind::Key(k,down)=>(e.ms,k,down),_=>panic!("expected key")}).collect();
+        assert_eq!(actual,vec![(15,65,true),(35,66,true),(65,66,false),(105,67,true),(155,67,false),(155,65,false)]);
+        let encoded=serde_json::to_vec(&pattern).unwrap();let decoded:KeyPattern=serde_json::from_slice(&encoded).unwrap();assert!(decoded.hold_first);assert_eq!(decoded.steps.len(),3);
+        let old:KeyPattern=serde_json::from_str(r#"{"keys":[65],"delayMs":0,"holdMs":1}"#).unwrap();assert!(!old.hold_first);assert!(old.steps.is_empty());
+        let mut invalid=pattern.clone();invalid.keys.push(65);assert!(pattern_events(&[invalid]).is_err());
+        let state = Arc::new(Automation::default());let worker_state=Arc::clone(&state);let sent=Arc::new(Mutex::new(Vec::new()));let worker_sent=Arc::clone(&sent);
+        let worker=std::thread::spawn(move||{let mut events=pattern_events(&[pattern]).unwrap();for event in &mut events{event.ms*=100;}worker_state.replay_events(&events,|k,down|worker_sent.lock().unwrap().push((k,down)),|_,_|Ok(()),|_,_|{}).unwrap();});
+        let deadline=Instant::now()+Duration::from_secs(3);while sent.lock().unwrap().is_empty()&&Instant::now()<deadline{std::thread::sleep(Duration::from_millis(2));}
+        assert!(!sent.lock().unwrap().is_empty());state.stop();worker.join().unwrap();let sent=sent.lock().unwrap();assert_eq!(sent.first(),Some(&(65,true)));assert!(sent.contains(&(65,false)));
+    }
+    #[test]
+    fn imports_legacy_keyboard_patterns_without_accepting_mouse_events(){
+        let source=pattern_events(&[KeyPattern{keys:vec![162,65,65],delay_ms:10,hold_ms:20, ..Default::default()}]).unwrap();
+        let data=serde_json::to_vec(&source).unwrap();let restored=Automation::patterns_from_legacy_json(&data).unwrap();
+        assert_eq!(restored.len(),2);assert_eq!(restored[0].keys,vec![162,65]);assert_eq!(restored[1].keys,vec![162,65]);
+        assert!(Automation::patterns_from_legacy_json(br#"[{"ms":0,"kind":{"Mouse":[1,true]}}]"#).is_err());
     }
 
     #[test]
     fn pattern_playback_preserves_key_overlap_delay_and_releases_on_stop() {
         let state = Automation::default();
         let sequence = pattern_events(&[
-            KeyPattern { keys: vec![65, 162], delay_ms: 0, hold_ms: 25 },
-            KeyPattern { keys: vec![66], delay_ms: 30, hold_ms: 1 },
+            KeyPattern { keys: vec![65, 162], delay_ms: 0, hold_ms: 25, ..Default::default()},
+            KeyPattern { keys: vec![66], delay_ms: 30, hold_ms: 1, ..Default::default()},
         ]).unwrap();
         let start = Instant::now();
         let mut sent = Vec::new();
@@ -992,7 +1073,7 @@ mod tests {
         let calls = Arc::new(Mutex::new(Vec::new()));
         let worker_calls = Arc::clone(&calls);
         let worker = std::thread::spawn(move || {
-            let events = pattern_events(&[KeyPattern {keys:vec![162,65],delay_ms:0,hold_ms:60_000}]).unwrap();
+            let events = pattern_events(&[KeyPattern {keys:vec![162,65],delay_ms:0,hold_ms:60_000, ..Default::default()}]).unwrap();
             worker_state.replay_events(&events, |key, down| worker_calls.lock().unwrap().push((key,down)), |_, _| Ok(()), |_, _| {}).unwrap();
         });
         let deadline = Instant::now() + Duration::from_secs(2);
@@ -1006,10 +1087,10 @@ mod tests {
     #[test]
     fn pattern_shortcut_can_be_cancelled_without_replacing_the_current_macro() {
         let state = Arc::new(Automation::default());
-        let original = KeyPattern {keys:vec![65],delay_ms:0,hold_ms:10};
+        let original = KeyPattern {keys:vec![65],delay_ms:0,hold_ms:10, ..Default::default()};
         state.set_key_patterns(&[original]).unwrap();
         let revision = state.status().revision;
-        let pattern = KeyPattern {keys:vec![66],delay_ms:60_000,hold_ms:10};
+        let pattern = KeyPattern {keys:vec![66],delay_ms:60_000,hold_ms:10, ..Default::default()};
         state.start_pattern_shortcut(&pattern, vec![]).unwrap();
         assert_eq!(state.status().mode, "playing");
         assert!(state.start_pattern_shortcut(&pattern, vec![]).is_err());

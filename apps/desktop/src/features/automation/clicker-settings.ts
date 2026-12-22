@@ -14,6 +14,4 @@ export async function disableClickerShortcut(invoke:ToolInvoke) {
   await invoke("disable_clicker_hotkey");
   localStorage.removeItem(storageKey);
 }
-export function shortcutLabel(key:number,modifiers:number) {
-  return [modifiers&2?"Ctrl":null,modifiers&4?"Shift":null,modifiers&1?"Alt":null,key>=112?`F${key-111}`:String.fromCharCode(key)].filter(Boolean).join(" + ");
-}
+export { shortcutLabel } from "./shortcut-keys";

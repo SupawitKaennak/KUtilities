@@ -2,6 +2,7 @@
 mod clicker_hotkey;
 mod hotkey;
 mod macro_hotkeys;
+mod keyboard_hotkeys;
 mod utilities;
 mod zones;
 mod window_mode;
@@ -31,6 +32,7 @@ fn main() {
         .manage(hotkey::Hotkey::default())
         .manage(clicker_hotkey::ClickerHotkey::default())
         .manage(macro_hotkeys::MacroHotkeys::default())
+        .manage(keyboard_hotkeys::KeyboardHotkeys::default())
         .manage(std::sync::Arc::new(
             kutilities_automation::Automation::default(),
         ))
@@ -88,9 +90,15 @@ fn main() {
             clicker_hotkey::configure_clicker_hotkey,
             clicker_hotkey::disable_clicker_hotkey,
             utilities::automation::start_recording,
+            keyboard_hotkeys::configure_keyboard_hotkeys,
+            keyboard_hotkeys::disable_keyboard_hotkeys,
+            keyboard_hotkeys::save_keyboard_patterns,
+            keyboard_hotkeys::load_keyboard_patterns,
+            macro_hotkeys::configure_macro_hotkeys,
             macro_hotkeys::enable_macro_hotkeys,
             macro_hotkeys::update_macro_hotkey_params,
             macro_hotkeys::disable_macro_hotkeys,
+            macro_hotkeys::configure_pattern_shortcuts,
             macro_hotkeys::enable_pattern_shortcuts,
             macro_hotkeys::disable_pattern_shortcuts,
             utilities::automation::set_macro_patterns,
@@ -134,6 +142,8 @@ fn main() {
             utilities::ai::ai_ask,
             utilities::ai::ai_cloud_ask,
             utilities::ai::ai_cloud_models,
+            utilities::credentials::ai_key_load,
+            utilities::credentials::ai_key_save,
             utilities::files::search_files,
             utilities::files::inspect_files,
             utilities::files::open_path,

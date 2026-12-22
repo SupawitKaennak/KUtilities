@@ -5,6 +5,7 @@ pub(crate) struct BackgroundStatus {
     clicker: Option<clicker_hotkey::ClickerSettings>,
     macro_keys: Option<macro_hotkeys::MacroShortcutKeys>,
     patterns: bool,
+    keyboard: bool,
     launcher: bool,
     clipboard: bool,
     ai: bool,
@@ -16,6 +17,7 @@ pub(crate) fn background_status(
     automation: tauri::State<'_, std::sync::Arc<kutilities_automation::Automation>>,
     clicker: tauri::State<'_, clicker_hotkey::ClickerHotkey>,
     macros: tauri::State<'_, macro_hotkeys::MacroHotkeys>,
+    keyboard: tauri::State<'_, crate::keyboard_hotkeys::KeyboardHotkeys>,
     launcher: tauri::State<'_, hotkey::Hotkey>,
     boost: tauri::State<'_, kutilities_system_monitor::boost::BoostManager>,
     disks: tauri::State<'_, DiskManager>,
@@ -44,13 +46,14 @@ pub(crate) fn background_status(
     if clipboard { activities.push("Clipboard".into()); }
     let ai = ai.managed();
     if ai { activities.push("AI Assistant".into()); }
-    Ok(BackgroundStatus { activities, clicker: clicker.active_settings()?, macro_keys: macros.active_keys()?, patterns: macros.patterns_enabled()?, launcher: launcher.enabled()?, clipboard, ai })
+    Ok(BackgroundStatus { activities, clicker: clicker.active_settings()?, macro_keys: macros.active_keys()?, patterns: macros.patterns_enabled()?, keyboard: keyboard.enabled()?, launcher: launcher.enabled()?, clipboard, ai })
 }
 async fn cleanup_tool(
     tool: &str,
     launcher: &hotkey::Hotkey,
     clicker: &clicker_hotkey::ClickerHotkey,
     macros: &macro_hotkeys::MacroHotkeys,
+    keyboard: &crate::keyboard_hotkeys::KeyboardHotkeys,
     boost: &kutilities_system_monitor::boost::BoostManager,
     automation: &std::sync::Arc<kutilities_automation::Automation>,
     disks: &DiskManager,
@@ -68,6 +71,7 @@ async fn cleanup_tool(
             }
         }
         "macro" => {
+            keyboard.disable()?;
             macros.disable_all()?;
             if ["recording", "playing"].contains(&automation.status().mode) {
                 automation.stop();
@@ -103,6 +107,7 @@ pub(crate) async fn deactivate_tool(
     launcher: tauri::State<'_, hotkey::Hotkey>,
     clicker: tauri::State<'_, clicker_hotkey::ClickerHotkey>,
     macros: tauri::State<'_, macro_hotkeys::MacroHotkeys>,
+    keyboard: tauri::State<'_, crate::keyboard_hotkeys::KeyboardHotkeys>,
     boost: tauri::State<'_, kutilities_system_monitor::boost::BoostManager>,
     automation: tauri::State<'_, std::sync::Arc<kutilities_automation::Automation>>,
     disks: tauri::State<'_, DiskManager>,
@@ -134,7 +139,7 @@ pub(crate) async fn deactivate_tool(
         &tool,
         &launcher,
         &clicker,
-        &macros,
+        &macros, &keyboard,
         &boost,
         &automation,
         &disks,
@@ -168,9 +173,9 @@ mod lifecycle_tests {
         assert_eq!(kutilities_system_monitor::boost::inspect_process(process.pid,process.started_at).1.as_deref(),Some("Above normal"));
         tauri::async_runtime::block_on(async {
             let launcher=hotkey::Hotkey::default();let clicker=clicker_hotkey::ClickerHotkey::default();
-            let macros=macro_hotkeys::MacroHotkeys::default();let automation=Arc::new(kutilities_automation::Automation::default());
+            let macros=macro_hotkeys::MacroHotkeys::default();let keyboard=crate::keyboard_hotkeys::KeyboardHotkeys::default();let automation=Arc::new(kutilities_automation::Automation::default());
             let disks=DiskManager::default();let ai=Arc::new(kutilities_ai_assistant::LocalServer::default());
-            cleanup_tool("monitor",&launcher,&clicker,&macros,&boost,&automation,&disks,&ai).await.unwrap();
+            cleanup_tool("monitor",&launcher,&clicker,&macros,&keyboard,&boost,&automation,&disks,&ai).await.unwrap();
         });
         assert!(boost.status().unwrap().is_none());
         assert_eq!(kutilities_system_monitor::boost::inspect_process(process.pid,process.started_at).1.as_deref(),Some("Normal"));
@@ -181,6 +186,7 @@ mod lifecycle_tests {
             let launcher = hotkey::Hotkey::default();
             let clicker = clicker_hotkey::ClickerHotkey::default();
             let macros = macro_hotkeys::MacroHotkeys::default();
+            let keyboard=crate::keyboard_hotkeys::KeyboardHotkeys::default();
             let boost = kutilities_system_monitor::boost::BoostManager::default();
             let automation = Arc::new(kutilities_automation::Automation::default());
             let disks = DiskManager::default();
@@ -191,6 +197,7 @@ mod lifecycle_tests {
                 &launcher,
                 &clicker,
                 &macros,
+                &keyboard,
                 &boost,
                 &automation,
                 &disks,
@@ -204,6 +211,7 @@ mod lifecycle_tests {
                 &launcher,
                 &clicker,
                 &macros,
+                &keyboard,
                 &boost,
                 &automation,
                 &disks,
@@ -225,6 +233,7 @@ mod lifecycle_tests {
                 &launcher,
                 &clicker,
                 &macros,
+                &keyboard,
                 &boost,
                 &automation,
                 &disks,
@@ -238,6 +247,7 @@ mod lifecycle_tests {
                 &launcher,
                 &clicker,
                 &macros,
+                &keyboard,
                 &boost,
                 &automation,
                 &disks,
@@ -256,6 +266,7 @@ mod lifecycle_tests {
                 &launcher,
                 &clicker,
                 &macros,
+                &keyboard,
                 &boost,
                 &automation,
                 &disks,
@@ -267,7 +278,7 @@ mod lifecycle_tests {
             assert_eq!(scan.progress().stage, 2);
             assert!(!disks.has_current());
             std::fs::remove_dir(dir).unwrap();
-            cleanup_tool("ai", &launcher, &clicker, &macros, &boost, &automation, &disks, &ai)
+            cleanup_tool("ai", &launcher, &clicker, &macros, &keyboard, &boost, &automation, &disks, &ai)
                 .await
                 .unwrap();
             assert!(cleanup_tool(
@@ -275,6 +286,7 @@ mod lifecycle_tests {
                 &launcher,
                 &clicker,
                 &macros,
+                &keyboard,
                 &boost,
                 &automation,
                 &disks,

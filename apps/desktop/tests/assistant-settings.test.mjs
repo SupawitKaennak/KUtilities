@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { defaultSettings, readSettings, serializeSettings } from "../src/features/ai/assistant-settings.ts";
 
-test("only provider and model IDs are saved; API keys and chat never persist",()=>{
+test("only provider and model IDs are saved in UI settings",()=>{
  const settings=defaultSettings();settings.provider="gemini";settings.models.gemini="gemini-helium";
  settings.keys={gemini:"secret-key"};settings.messages=["private prompt"];settings.models.extra="hidden-key";
  const raw=serializeSettings(settings);assert.equal(raw.includes("secret"),false);assert.equal(raw.includes("private"),false);assert.equal(raw.includes("hidden"),false);

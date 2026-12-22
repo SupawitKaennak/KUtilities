@@ -1,12 +1,13 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
+import { KeyVault, type KeyProvider } from "./key-vault";
 import type { ToolId } from "../../shared/contracts/tool-definitions";
 import { defaultSettings, readSettings, serializeSettings, type Provider } from "./assistant-settings";
 
 export type { Provider } from "./assistant-settings";
 export type Message={role:"user"|"assistant";content:string};
-type State={provider:Provider;models:Record<Provider,string>;keys:Record<Exclude<Provider,"ollama">,string>;threads:Partial<Record<ToolId,Message[]>>;drafts:Partial<Record<ToolId,string>>;pending:Partial<Record<ToolId,boolean>>;errors:Partial<Record<ToolId,string>>};
+type State={provider:Provider;models:Record<Provider,string>;keys:Record<Exclude<Provider,"ollama">,string>;threads:Partial<Record<ToolId,Message[]>>;drafts:Partial<Record<ToolId,string>>;pending:Partial<Record<ToolId,boolean>>;errors:Partial<Record<ToolId,string>>;credentialErrors:Partial<Record<KeyProvider,string>>};
 let settings=defaultSettings();try{settings=readSettings(localStorage.getItem("kutilities-ai-settings"))}catch{}
-let state:State={...settings,keys:{openai:"",gemini:"",openrouter:""},threads:{},drafts:{},pending:{},errors:{}};
+let state:State={...settings,keys:{openai:"",gemini:"",openrouter:""},threads:{},drafts:{},pending:{},errors:{},credentialErrors:{}};
 const listeners=new Set<()=>void>();
 const publish=(next:State)=>{state=next;listeners.forEach(fn=>fn())};
 export const assistantSnapshot=()=>state;
@@ -14,7 +15,12 @@ export const subscribeAssistant=(fn:()=>void)=>{listeners.add(fn);return()=>list
 const saveSettings=(next:State)=>{try{localStorage.setItem("kutilities-ai-settings",serializeSettings(next))}catch{}};
 export const setProvider=(provider:Provider)=>{const next={...state,provider};publish(next);saveSettings(next)};
 export const setModel=(provider:Provider,model:string)=>{const next={...state,models:{...state.models,[provider]:model}};publish(next);saveSettings(next)};
-export const setKey=(provider:Exclude<Provider,"ollama">,key:string)=>publish({...state,keys:{...state.keys,[provider]:key}});
+const vault=new KeyVault((command,args)=>invoke(command,args));
+const keyProviders:KeyProvider[]=["openai","gemini","openrouter"];
+let hydration:Promise<void>|undefined;
+export function hydrateKeys(){if(!isTauri())return Promise.resolve();return hydration??=Promise.all(keyProviders.map(async provider=>{try{const value=await vault.load(provider);if(value!==undefined&&value!==null)publish({...state,keys:{...state.keys,[provider]:value}})}catch(e){publish({...state,credentialErrors:{...state.credentialErrors,[provider]:String(e)}})}})).then(()=>{})}
+export const flushKeySaves=()=>vault.flush();
+export const setKey=(provider:KeyProvider,key:string)=>{publish({...state,keys:{...state.keys,[provider]:key}});if(!isTauri())return;void vault.save(provider,key).then(()=>{if(state.keys[provider]===key)publish({...state,credentialErrors:{...state.credentialErrors,[provider]:""}})}).catch(error=>{if(state.keys[provider]===key)publish({...state,credentialErrors:{...state.credentialErrors,[provider]:String(error)}})})};
 export const setDraft=(tool:ToolId,text:string)=>publish({...state,drafts:{...state.drafts,[tool]:text}});
 export const clearThread=(tool:ToolId)=>{if(state.pending[tool])return;publish({...state,threads:{...state.threads,[tool]:[]},errors:{...state.errors,[tool]:""}})};
 const context:Partial<Record<ToolId,string>>={launcher:"Quick Launcher",clipboard:"Clipboard",capture:"Screen Capture",disk:"Disk Analyzer",clean:"Disk Cleanup",recovery:"File Recovery",files:"File Tools",monitor:"System Monitor",process:"Process Manager",windows:"Window Manager",ocr:"OCR & Translate",media:"Universal File Converter",macro:"Macro Recorder",network:"Network Tools",ai:"AI Assistant"};

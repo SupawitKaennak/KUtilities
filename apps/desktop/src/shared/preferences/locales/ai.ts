@@ -1,4 +1,5 @@
 export const translations: Record<string, string> = {
+  "API key บันทึกใน Windows Credential Manager · ข้อความจะส่งไปยังผู้ให้บริการเมื่อกดส่ง อาจมีค่าใช้จ่าย": "API keys are saved in Windows Credential Manager. Messages are sent to the provider when you send; charges may apply.",
   "โมเดล": "Model",
   "กำลังโหลดรายชื่อโมเดล…": "Loading models…",
   "พบ {0} โมเดล · บางรุ่นอาจไม่รองรับแชตหรือสิทธิ์บัญชี": "Found {0} models · some may not support chat or be available to your account",
