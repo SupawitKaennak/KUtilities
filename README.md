@@ -4,7 +4,7 @@
 
 ## เริ่มใช้งาน
 
-แตกไฟล์ `KUtilities-windows-x64.zip` แล้วเปิด `KUtilities/kutilities-desktop.exe` โดยเก็บ DLL และโฟลเดอร์ `models` ไว้ข้างโปรแกรม ต้องใช้ Windows 10/11 แบบ 64 บิตและ Microsoft Edge WebView2 Runtime แพ็กเกจมี PaddleOCR พร้อมใช้งาน ส่วน SDXL และเครื่องมือภายนอกติดตั้งได้จากเมนูของโปรแกรม
+แตกไฟล์ `KUtilities-windows-x64.zip` แล้วเปิด `kutilities-desktop.exe` โดยเก็บ DLL ไว้ข้างโปรแกรม ต้องใช้ Windows 10/11 แบบ 64 บิตและ Microsoft Edge WebView2 Runtime ดาวน์โหลดโมเดล PaddleOCR, SDXL และเครื่องมือภายนอกได้จากเมนูของโปรแกรม
 
 เลือกเครื่องมือจากหน้าหลักหรือแถบขนาดเล็ก งานที่รองรับทำงานต่อเมื่อปิดหน้าเมนูได้ โดยแสดงสถานะและปุ่มหยุดแยกตามเครื่องมือ ภายในเมนูจะแสดงโปรแกรมที่ต้องใช้และปุ่มดาวน์โหลด/ติดตั้งจากแหล่งทางการ ต้องมี Windows Package Manager (App Installer) สำหรับโปรแกรมส่วนใหญ่ Windows อาจขอสิทธิ์หรือการยืนยันเพิ่มเติม ส่วนไดรเวอร์ NVIDIA ต้องเลือกและติดตั้งผ่าน NVIDIA App ตามรุ่นอุปกรณ์
 
@@ -29,9 +29,9 @@ cd ../..
 ./scripts/package-release.ps1
 ```
 
-แพ็กเกจที่ตรวจสอบแล้วและไฟล์ SHA-256 อยู่ใน `target/release` ของรากโปรเจกต์ สคริปต์ใช้ Visual C++ Build Tools พร้อม x64 redistributable และดาวน์โหลดโมเดล PaddleOCR ที่ผ่าน checksum เมื่อยังไม่มีในเครื่อง ไฟล์ SDXL และข้อมูลส่วนตัวจะไม่ถูกนำไปใส่ในแพ็กเกจ ดู [สถาปัตยกรรม](docs/architecture.md) และรัน `cargo test --workspace --locked` เพื่อทดสอบ Rust
+แพ็กเกจที่ตรวจสอบแล้วอยู่ใน `target/release` ของรากโปรเจกต์ สคริปต์ใช้ Visual C++ Build Tools พร้อม x64 redistributable และรวมรายการ checksum ภายใน ZIP โดยไม่รวมโมเดล AI หรือข้อมูลส่วนตัว ดู [สถาปัตยกรรม](docs/architecture.md) และรัน `cargo test --workspace --locked` เพื่อทดสอบ Rust
 
-GitHub Actions จะทดสอบและ build บน Windows เมื่อ push, เปิด pull request หรือสั่งด้วยตนเอง ดาวน์โหลด `KUtilities-Windows-x64` จากหน้า Actions ของ workflow run แล้วแตก artifact เพื่อเปิดไฟล์ ZIP ของโปรแกรม Workflow ไม่เผยแพร่ GitHub Release โดยอัตโนมัติ
+GitHub Actions จะทดสอบและ build บน Windows เมื่อ push, เปิด pull request หรือสั่งด้วยตนเอง ดาวน์โหลด `KUtilities-Windows-x64` จากหน้า Actions ของ workflow run แล้วแตก ZIP ครั้งเดียวเพื่อเปิดโปรแกรม Workflow ไม่เผยแพร่ GitHub Release โดยอัตโนมัติ
 
 ## เครดิตและไลเซนส์
 

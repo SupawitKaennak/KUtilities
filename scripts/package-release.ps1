@@ -1,7 +1,6 @@
 param(
     [string]$ReleaseDir = (Join-Path $PSScriptRoot '..\target\release'),
-    [string]$OutputDir = $ReleaseDir,
-    [string]$ModelSource = (Join-Path $ReleaseDir 'models\paddleocr-v5')
+    [string]$OutputDir = $ReleaseDir
 )
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
@@ -86,47 +85,39 @@ try {
     }
     New-Item -ItemType Directory -Path (Join-Path $package 'licenses') | Out-Null
     Copy-Item -LiteralPath (Join-Path $repo 'licenses\DIRECTML-NOTICE.txt') -Destination (Join-Path $package 'licenses\DIRECTML-NOTICE.txt')
-    $modelDir = Join-Path $package 'models\paddleocr-v5'
-    New-Item -ItemType Directory -Force -Path $modelDir | Out-Null
-    $models = @{
-        'det.onnx' = 'a431985659dc921974177a95adcfbb90fd9e51989a5e04d70d0b75f597b6e61d'
-        'rec_multi.onnx' = 'da72dc72ca4dc220df0dfde68c1dedc31c58d3e76a25871122e5056227d50092'
-        'rec_thai.onnx' = '27618be66018f8598ac0a526a593f9f1cebf794e7eded93428e8fb016e537f5f'
-    }
-    foreach ($name in $models.Keys) {
-        $src = Join-Path $ModelSource $name
-        if ((Test-Path -LiteralPath $src -PathType Leaf) -and ((Get-FileHash -LiteralPath $src -Algorithm SHA256).Hash -eq $models[$name])) {
-            Copy-Item -LiteralPath $src -Destination (Join-Path $modelDir $name)
-        }
-    }
-    & (Join-Path $PSScriptRoot 'install-paddleocr-models.ps1') -Destination $modelDir
     $manifest = Join-Path $package 'SHA256SUMS.txt'
     $entries = Get-ChildItem -LiteralPath $package -File -Recurse | Sort-Object FullName | ForEach-Object {
         $relative = $_.FullName.Substring($package.Length + 1).Replace('\','/')
         "$( (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant() )  $relative"
     }
     [IO.File]::WriteAllLines($manifest, [string[]]$entries, [Text.UTF8Encoding]::new($false))
-    Compress-Archive -LiteralPath $package -DestinationPath $archive -CompressionLevel Optimal
+    Compress-Archive -Path (Join-Path $package '*') -DestinationPath $archive -CompressionLevel Optimal
     Expand-Archive -LiteralPath $archive -DestinationPath $extract
-    $unpacked = Join-Path $extract 'KUtilities'
+    $unpacked = $extract
     foreach ($line in Get-Content -LiteralPath (Join-Path $unpacked 'SHA256SUMS.txt')) {
         if ($line -notmatch '^([0-9a-f]{64})  (.+)$') { throw 'Invalid package checksum manifest.' }
         $expected = $Matches[1]; $relative = $Matches[2].Replace('/','\')
         $file = Join-Path $unpacked $relative
         if (-not (Test-Path -LiteralPath $file -PathType Leaf) -or (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne $expected) { throw "Package checksum failed: $relative" }
     }
-    # The extracted executable loads DirectML before main, then initializes both OCR models.
-    $oldModelDir = $env:KUTILITIES_OCR_MODEL_DIR
+    # The extracted executable loads its native dependencies before the headless check.
+    $start = [Diagnostics.ProcessStartInfo]::new()
+    $start.FileName = Join-Path $unpacked 'kutilities-desktop.exe'
+    $start.Arguments = '--verify-package'
+    $start.WorkingDirectory = $unpacked
+    $start.UseShellExecute = $false
+    $start.CreateNoWindow = $true
+    $start.WindowStyle = [Diagnostics.ProcessWindowStyle]::Hidden
+    $start.EnvironmentVariables['KUTILITIES_OCR_MODEL_DIR'] = Join-Path $unpacked 'models\paddleocr-v5'
+    $process = [Diagnostics.Process]::Start($start)
+    if ($null -eq $process) { throw 'Unable to start extracted package verification.' }
     try {
-        $env:KUTILITIES_OCR_MODEL_DIR = Join-Path $unpacked 'models\paddleocr-v5'
-        $process = Start-Process -FilePath (Join-Path $unpacked 'kutilities-desktop.exe') -ArgumentList '--verify-package' -WorkingDirectory $unpacked -WindowStyle Hidden -PassThru
-        if (-not $process.WaitForExit(120000)) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue; throw 'Extracted package verification timed out.' }
+        if (-not $process.WaitForExit(120000)) { $process.Kill(); throw 'Extracted package verification timed out.' }
         if ($process.ExitCode -ne 0) { throw "Extracted package verification failed with exit code $($process.ExitCode)." }
-    } finally { $env:KUTILITIES_OCR_MODEL_DIR = $oldModelDir }
+    } finally { $process.Dispose() }
     $destination = Join-Path $output 'KUtilities-windows-x64.zip'
     Move-Item -LiteralPath $archive -Destination $destination -Force
     $digest = (Get-FileHash -LiteralPath $destination -Algorithm SHA256).Hash.ToLowerInvariant()
-    [IO.File]::WriteAllText("$destination.sha256", "$digest  KUtilities-windows-x64.zip`n", [Text.UTF8Encoding]::new($false))
     Write-Host "Verified package: $destination"
     Write-Host "SHA256: $digest"
 } finally {
