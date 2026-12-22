@@ -17,6 +17,13 @@ mod monitor;
 mod process_icon;
 
 fn main() {
+    if std::env::args_os().any(|arg| arg == "--verify-package") {
+        if let Err(error) = verify_package() {
+            eprintln!("Package verification failed: {error}");
+            std::process::exit(1);
+        }
+        return;
+    }
     tauri::Builder::default()
         .manage(window_mode::WindowMode::default())
         .manage(std::sync::Arc::new(toolbar_tooltip::TooltipManager::default()))
@@ -164,4 +171,18 @@ fn main() {
         ])
         .run(tauri::generate_context!())
         .expect("failed to run KUtilities");
+}
+
+// Headless smoke test for the extracted distribution. Windows must load all
+// native imports before this function can run; both OCR model sets are then
+// initialized and used on a generated image without contacting any service.
+fn verify_package() -> Result<(), String> {
+    use std::io::Cursor;
+    let image = image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(64, 64, image::Rgb([255, 255, 255])));
+    let mut png = Cursor::new(Vec::new());
+    image.write_to(&mut png, image::ImageFormat::Png).map_err(|e| e.to_string())?;
+    for language in ["multi", "thai"] {
+        kutilities_ocr::paddle::recognize(png.get_ref().clone(), language)?;
+    }
+    Ok(())
 }

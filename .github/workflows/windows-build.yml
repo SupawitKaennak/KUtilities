@@ -1,0 +1,62 @@
+name: Windows build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_NET_RETRY: 5
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          cache-targets: false
+      - name: Install frontend dependencies
+        working-directory: apps/desktop
+        run: npm ci
+      - name: Test frontend
+        working-directory: apps/desktop
+        run: npm test
+      - name: Test Rust workspace
+        shell: pwsh
+        run: |
+          $env:PATH = "${{ github.workspace }}\target\debug;$env:PATH"
+          cargo test --workspace --locked -- --skip utilities::credentials::tests::credential_round_trip_and_removal
+      - name: Build Windows application
+        working-directory: apps/desktop
+        run: npm run tauri build -- --no-bundle -- --locked
+      - name: Package and verify extracted application
+        shell: pwsh
+        run: ./scripts/package-release.ps1
+      - name: Upload portable package
+        uses: actions/upload-artifact@v6
+        with:
+          name: KUtilities-Windows-x64
+          path: |
+            target/release/KUtilities-windows-x64.zip
+            target/release/KUtilities-windows-x64.zip.sha256
+          if-no-files-found: error
+          retention-days: 30
