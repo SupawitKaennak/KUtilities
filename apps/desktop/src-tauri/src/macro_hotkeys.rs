@@ -8,38 +8,33 @@ pub struct Shortcut {
     pub modifiers: u32,
 }
 impl Shortcut {
-    fn valid(self) -> bool {
-        self.modifiers & !7 == 0
-            && ((112..=122).contains(&self.key)
-                || (((48..=57).contains(&self.key) || (65..=90).contains(&self.key))
-                    && self.modifiers != 0))
+    pub(crate) fn valid(self) -> bool {
+        let standalone = matches!(self.key, 33..=40 | 45..=46 | 96..=107 | 109..=122 | 124..=135);
+        let with_modifier = matches!(self.key, 8 | 9 | 13 | 27 | 32 | 48..=57 | 65..=90 | 186..=192 | 219..=222);
+        self.modifiers & !7 == 0 && (standalone || (with_modifier && self.modifiers != 0))
     }
 }
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub struct MacroShortcutKeys {
     pub record: Shortcut,
-    pub stop: Shortcut,
     pub play: Shortcut,
 }
 impl MacroShortcutKeys {
-    fn values(self) -> [Shortcut; 3] {
-        [self.record, self.stop, self.play]
+    fn values(self) -> [Shortcut; 2] {
+        [self.record, self.play]
     }
     fn validate(self) -> Result<(), String> {
         let keys = self.values();
         if keys.iter().any(|key| !key.valid())
             || keys[0] == keys[1]
-            || keys[0] == keys[2]
-            || keys[1] == keys[2]
         {
-            return Err("เลือกปุ่มลัดที่ไม่ซ้ำกัน และใช้ Ctrl, Shift หรือ Alt ร่วมกับตัวอักษรและตัวเลข".into());
+            return Err("เลือกปุ่มลัดที่ไม่ซ้ำกัน และใช้ Ctrl, Shift หรือ Alt กับปุ่มที่ต้องใช้ Modifier".into());
         }
         Ok(())
     }
-    fn as_bytes(self) -> [u8; 3] {
+    fn as_bytes(self) -> [u8; 2] {
         [
             self.record.key as u8,
-            self.stop.key as u8,
             self.play.key as u8,
         ]
     }
@@ -78,11 +73,15 @@ struct PatternListener {
     bindings: Vec<PatternBinding>,
     handle: std::thread::JoinHandle<()>,
 }
+fn validate_pattern_playback(repeats: u32, delay_ms: u64) -> Result<(), String> {
+    if !(1..=100).contains(&repeats) || delay_ms > 60_000 { return Err("จำนวนรอบหรือช่วงพักไม่ถูกต้อง".into()); }
+    Ok(())
+}
 fn validate_pattern_bindings(bindings: &[PatternBinding], reserved: &[u8]) -> Result<(), String> {
     if bindings.is_empty() || bindings.len() > 100 { return Err("เลือกปุ่มลัด Pattern อย่างน้อยหนึ่งชุด (สูงสุด 100 ชุด)".into()); }
     for (index, binding) in bindings.iter().enumerate() {
         if !binding.shortcut.valid() || bindings[..index].iter().any(|item| item.shortcut == binding.shortcut) {
-            return Err("ปุ่มลัด Pattern ต้องไม่ซ้ำกัน และตัวอักษรหรือตัวเลขต้องใช้ Ctrl, Shift หรือ Alt".into());
+            return Err("ปุ่มลัด Pattern ต้องไม่ซ้ำกัน และปุ่มบางชนิดต้องใช้ Ctrl, Shift หรือ Alt".into());
         }
         Automation::validate_key_pattern(&binding.pattern)?;
         if binding.pattern.keys.iter().any(|key| reserved.contains(key)) {
@@ -97,6 +96,10 @@ fn validate_pattern_bindings(bindings: &[PatternBinding], reserved: &[u8]) -> Re
 #[derive(Default)]
 pub struct MacroHotkeys {
     #[cfg(windows)]
+    configure_lock: Mutex<()>,
+    #[cfg(windows)]
+    pattern_configure_lock: Mutex<()>,
+    #[cfg(windows)]
     listener: Mutex<Option<Listener>>,
     #[cfg(windows)]
     patterns: Mutex<Option<PatternListener>>,
@@ -104,7 +107,31 @@ pub struct MacroHotkeys {
     #[cfg(windows)]
     params: Arc<Mutex<Option<MacroShortcutParams>>>,
 }
+
+#[cfg(windows)]
+fn start_macro_listener(keys:MacroShortcutKeys,state:&MacroHotkeys,automation:Arc<Automation>)->Result<Listener,String>{
+    let shared=Arc::clone(&state.params);let reserved=Arc::clone(&state.pattern_reserved);
+    let (id,handle)=start_listener(keys.values(),move|action|dispatch_macro_hotkey(action,keys,&shared,&reserved,&automation))?;
+    Ok(Listener{id,keys,handle})
+}
+#[tauri::command]
+pub fn configure_macro_hotkeys(keys:MacroShortcutKeys,params:MacroShortcutParams,state:tauri::State<'_,MacroHotkeys>,automation:tauri::State<'_,Arc<Automation>>)->Result<(),String>{
+    keys.validate()?;params.validate()?;
+    #[cfg(windows)] state.validate_macro_against_patterns(keys)?;
+    if automation.status().mode!="idle"{return Err("กรุณาหยุดการทำงานก่อนตั้งปุ่มลัด".into())}
+    #[cfg(windows)]{
+        let _guard=state.configure_lock.lock().map_err(|e|e.to_string())?;
+        if state.active_keys()?==Some(keys){*state.params.lock().map_err(|e|e.to_string())?=Some(params);return Ok(())}
+        state.disable_inner()?;
+        match start_macro_listener(keys,&state,Arc::clone(&automation)){
+            Ok(listener)=>{*state.params.lock().map_err(|e|e.to_string())?=Some(params);*state.listener.lock().map_err(|e|e.to_string())?=Some(listener);Ok(())},
+            Err(error)=>Err(error)
+        }
+    }
+    #[cfg(not(windows))]{let _=(state,automation);Err("Windows only".into())}
+}
 impl MacroHotkeys {
+    pub fn pattern_keys(&self)->Result<Vec<u8>,String>{self.pattern_reserved.lock().map(|v|v.clone()).map_err(|e|e.to_string())}
     pub fn patterns_enabled(&self) -> Result<bool, String> {
         #[cfg(windows)] { return self.patterns.lock().map(|v| v.is_some()).map_err(|e| e.to_string()); }
         #[cfg(not(windows))] { Ok(false) }
@@ -148,6 +175,11 @@ impl MacroHotkeys {
     }
     pub fn disable_patterns(&self) -> Result<(), String> {
         #[cfg(windows)]
+        let _guard=self.pattern_configure_lock.lock().map_err(|e|e.to_string())?;
+        self.disable_patterns_inner()
+    }
+    fn disable_patterns_inner(&self) -> Result<(), String> {
+        #[cfg(windows)]
         {
             use windows_sys::Win32::UI::WindowsAndMessaging::{PostThreadMessageW, WM_QUIT};
             let mut slot = self.patterns.lock().map_err(|e| e.to_string())?;
@@ -171,6 +203,11 @@ impl MacroHotkeys {
     }
     pub fn disable(&self) -> Result<(), String> {
         #[cfg(windows)]
+        let _guard=self.configure_lock.lock().map_err(|e|e.to_string())?;
+        self.disable_inner()
+    }
+    fn disable_inner(&self) -> Result<(), String> {
+        #[cfg(windows)]
         {
             use windows_sys::Win32::UI::WindowsAndMessaging::{PostThreadMessageW, WM_QUIT};
             let mut slot = self.listener.lock().map_err(|e| e.to_string())?;
@@ -190,7 +227,7 @@ impl MacroHotkeys {
 }
 #[cfg(windows)]
 fn start_listener<F: FnMut(usize) + Send + 'static>(
-    keys: [Shortcut; 3],
+    keys: [Shortcut; 2],
     mut callback: F,
 ) -> Result<(u32, std::thread::JoinHandle<()>), String> {
     use windows_sys::Win32::{
@@ -230,7 +267,7 @@ fn start_listener<F: FnMut(usize) + Send + 'static>(
         }
         let mut msg = MSG::default();
         while GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) > 0 {
-            if msg.message == WM_HOTKEY && (1..=3).contains(&msg.wParam) {
+            if msg.message == WM_HOTKEY && (1..=2).contains(&msg.wParam) {
                 callback(msg.wParam - 1);
             }
         }
@@ -244,7 +281,7 @@ fn start_listener<F: FnMut(usize) + Send + 'static>(
     Ok((id, handle))
 }
 #[cfg(windows)]
-fn start_pattern_listener(bindings: Vec<PatternBinding>, automation: Arc<Automation>) -> Result<(u32, std::thread::JoinHandle<()>), String> {
+fn start_pattern_listener(bindings: Vec<PatternBinding>, repeats: u32, delay_ms: u64, automation: Arc<Automation>) -> Result<(u32, std::thread::JoinHandle<()>), String> {
     use windows_sys::Win32::{System::Threading::GetCurrentThreadId, UI::{
         Input::KeyboardAndMouse::{RegisterHotKey, UnregisterHotKey, MOD_NOREPEAT},
         WindowsAndMessaging::{GetMessageW, MSG, WM_HOTKEY},
@@ -275,7 +312,7 @@ fn start_pattern_listener(bindings: Vec<PatternBinding>, automation: Arc<Automat
                     if key.modifiers & 1 != 0 { trigger.push(18); }
                     if key.modifiers & 2 != 0 { trigger.push(17); }
                     if key.modifiers & 4 != 0 { trigger.push(16); }
-                    if let Err(error) = automation.start_pattern_shortcut(&item.pattern, trigger) { automation.set_error(Some(error)); }
+                    if let Err(error) = automation.start_patterns_shortcut(std::slice::from_ref(&item.pattern), repeats, delay_ms, trigger) { automation.set_error(Some(error)); }
                 }
             }
         }
@@ -297,7 +334,7 @@ pub fn enable_pattern_shortcuts(
         let mut slot = state.patterns.lock().map_err(|e| e.to_string())?;
         if slot.is_some() { return Err("กรุณาปิดปุ่มลัด Pattern ก่อนเปลี่ยน".into()); }
         let mut reserved = state.pattern_reserved.lock().map_err(|e| e.to_string())?;
-        let (id,handle) = start_pattern_listener(bindings.clone(), Arc::clone(&automation))?;
+        let (id,handle) = start_pattern_listener(bindings.clone(), 1, 0, Arc::clone(&automation))?;
         *reserved = bindings.iter().map(|b| b.shortcut.key as u8).collect();
         *slot = Some(PatternListener {id,bindings,handle});
         Ok(())
@@ -309,6 +346,25 @@ pub fn enable_pattern_shortcuts(
 pub fn disable_pattern_shortcuts(state: tauri::State<'_, MacroHotkeys>) -> Result<(), String> {
     state.disable_patterns()
 }
+#[tauri::command]
+pub fn configure_pattern_shortcuts(bindings:Vec<PatternBinding>,repeats:Option<u32>,delay_ms:Option<u64>,state:tauri::State<'_,MacroHotkeys>,keyboard:tauri::State<'_,crate::keyboard_hotkeys::KeyboardHotkeys>,automation:tauri::State<'_,Arc<Automation>>)->Result<(),String>{
+    let repeats = repeats.unwrap_or(1);
+    let delay_ms = delay_ms.unwrap_or(0);
+    validate_pattern_playback(repeats, delay_ms)?;
+    if automation.status().mode!="idle"{return Err("กรุณาหยุดการทำงานก่อนตั้งปุ่มลัด".into())}
+    let mut reserved=state.active_keys()?.map(|keys|keys.as_bytes().to_vec()).unwrap_or_default();reserved.extend(keyboard.active_keys()?);
+    if !bindings.is_empty(){validate_pattern_bindings(&bindings,&reserved)?;if bindings.iter().any(|b|reserved.contains(&(b.shortcut.key as u8))){return Err("ปุ่มลัด Pattern ซ้ำกับปุ่มลัดอื่น".into())}}
+    #[cfg(windows)]{
+      let _guard=state.pattern_configure_lock.lock().map_err(|e|e.to_string())?;
+      state.disable_patterns_inner()?;
+      if bindings.is_empty(){return Ok(())}
+      match start_pattern_listener(bindings.clone(),repeats,delay_ms,Arc::clone(&automation)){
+       Ok((id,handle))=>{*state.pattern_reserved.lock().map_err(|e|e.to_string())?=bindings.iter().map(|b|b.shortcut.key as u8).collect();*state.patterns.lock().map_err(|e|e.to_string())?=Some(PatternListener{id,bindings,handle});Ok(())},
+       Err(error)=>Err(error)
+      }
+    }
+    #[cfg(not(windows))]{let _=(state,keyboard);Err("Windows only".into())}
+}
 fn dispatch_macro_hotkey(
     action: usize,
     keys: MacroShortcutKeys,
@@ -316,10 +372,9 @@ fn dispatch_macro_hotkey(
     pattern_reserved: &Arc<Mutex<Vec<u8>>>,
     automation: &Arc<Automation>,
 ) {
-    if action == 1 {
-        if ["recording", "playing"].contains(&automation.status().mode) {
-            automation.stop()
-        }
+    let mode = automation.status().mode;
+    if (action == 0 && mode == "recording") || (action == 1 && mode == "playing") {
+        automation.stop();
         return;
     }
     if automation.status().mode != "idle" {
@@ -413,8 +468,13 @@ mod tests {
     use super::*;
     #[test]
     fn pattern_shortcuts_validate_individual_bindings_and_collisions() {
+        assert!(validate_pattern_playback(1, 0).is_ok());
+        assert!(validate_pattern_playback(100, 60_000).is_ok());
+        assert!(validate_pattern_playback(0, 0).is_err());
+        assert!(validate_pattern_playback(101, 0).is_err());
+        assert!(validate_pattern_playback(1, 60_001).is_err());
         let first = PatternBinding { shortcut: Shortcut {key:116, modifiers:0},
-            pattern: KeyPattern {keys:vec![162,65], delay_ms:30, hold_ms:100} };
+            pattern: KeyPattern {keys:vec![162,65], delay_ms:30, hold_ms:100, ..Default::default()} };
         let mut second = first.clone();
         second.shortcut.key = 117;
         second.pattern.keys = vec![66];
@@ -432,65 +492,23 @@ mod tests {
     }
     #[test]
     fn validates_keys() {
-        let mut keys = MacroShortcutKeys {
-            record: Shortcut {
-                key: 120,
-                modifiers: 0,
-            },
-            stop: Shortcut {
-                key: 121,
-                modifiers: 0,
-            },
-            play: Shortcut {
-                key: 122,
-                modifiers: 0,
-            },
-        };
+        for key in [33, 38, 45, 46, 96, 105, 106, 107, 109, 110, 111, 124, 135] { assert!(Shortcut {key, modifiers:0}.valid(), "key {key}"); }
+        assert!(!Shortcut {key:123, modifiers:0}.valid());
+        assert!(!Shortcut {key:48, modifiers:0}.valid());
+        assert!(Shortcut {key:48, modifiers:2}.valid());
+        assert!(!Shortcut {key:186, modifiers:0}.valid());
+        assert!(Shortcut {key:186, modifiers:1}.valid());
+        let mut keys = MacroShortcutKeys {record:Shortcut{key:120,modifiers:0},play:Shortcut{key:122,modifiers:0}};
         assert!(keys.validate().is_ok());
-        keys.play = Shortcut {
-            key: 121,
-            modifiers: 0,
-        };
-        assert!(keys.validate().is_err());
-        keys.play = Shortcut {
-            key: 119,
-            modifiers: 0,
-        };
-        assert!(keys.validate().is_ok());
-        keys.play = Shortcut {
-            key: 123,
-            modifiers: 0,
-        };
-        assert!(keys.validate().is_err());
-        keys.record = Shortcut {
-            key: 65,
-            modifiers: 2,
-        };
-        keys.stop = Shortcut {
-            key: 65,
-            modifiers: 4,
-        };
-        keys.play = Shortcut {
-            key: 66,
-            modifiers: 1,
-        };
-        assert!(keys.validate().is_ok());
-        keys.play.modifiers = 0;
-        assert!(keys.validate().is_err());
-        keys.play.modifiers = 8;
-        assert!(keys.validate().is_err());
-        keys.play = keys.record;
-        assert!(keys.validate().is_err());
+        keys.play = keys.record; assert!(keys.validate().is_err());
+        keys.play = Shortcut{key:65,modifiers:0}; assert!(keys.validate().is_err());
+        keys.play.modifiers=2; assert!(keys.validate().is_ok());
     }
     #[test]
     fn shortcuts_start_and_stop_recording_and_playback_without_sending_input() {
         let keys = MacroShortcutKeys {
             record: Shortcut {
                 key: 120,
-                modifiers: 0,
-            },
-            stop: Shortcut {
-                key: 121,
                 modifiers: 0,
             },
             play: Shortcut {
@@ -521,7 +539,7 @@ mod tests {
         };
         dispatch_macro_hotkey(0, keys, &shared, &pattern_reserved, &automation);
         assert_eq!(automation.status().mode, "recording");
-        dispatch_macro_hotkey(1, keys, &shared, &pattern_reserved, &automation);
+        dispatch_macro_hotkey(0, keys, &shared, &pattern_reserved, &automation);
         wait_idle(&automation);
         let file =
             std::env::temp_dir().join(format!("kutilities-shortcuts-{}.json", std::process::id()));
@@ -537,13 +555,13 @@ mod tests {
         dispatch_macro_hotkey(0, keys, &shared, &pattern_reserved, &automation);
         assert_eq!(automation.status().mode, "idle");
         assert!(automation.status().error.is_some());
-        dispatch_macro_hotkey(2, keys, &shared, &pattern_reserved, &automation);
+        dispatch_macro_hotkey(1, keys, &shared, &pattern_reserved, &automation);
         assert_eq!(automation.status().mode, "playing");
         dispatch_macro_hotkey(1, keys, &shared, &pattern_reserved, &automation);
         wait_idle(&automation);
-        std::fs::write(&file, br#"[{"ms":0,"kind":{"Key":[121,true]}}]"#).unwrap();
+        std::fs::write(&file, br#"[{"ms":0,"kind":{"Key":[122,true]}}]"#).unwrap();
         automation.load(file.to_str().unwrap()).unwrap();
-        dispatch_macro_hotkey(2, keys, &shared, &pattern_reserved, &automation);
+        dispatch_macro_hotkey(1, keys, &shared, &pattern_reserved, &automation);
         assert_eq!(automation.status().mode, "idle");
         assert!(automation.status().error.is_some());
         std::fs::remove_file(file).unwrap();
@@ -555,9 +573,9 @@ mod tests {
         use windows_sys::Win32::UI::WindowsAndMessaging::{PostThreadMessageW, WM_HOTKEY};
         let automation = Arc::new(Automation::default());
         let bindings = vec![PatternBinding { shortcut: Shortcut {key:0x86,modifiers:2},
-            pattern: KeyPattern {keys:vec![65],delay_ms:60_000,hold_ms:10}}];
+            pattern: KeyPattern {keys:vec![65],delay_ms:60_000,hold_ms:10, ..Default::default()}}];
         let state = MacroHotkeys::default();
-        let (id,handle) = start_pattern_listener(bindings.clone(), Arc::clone(&automation)).unwrap();
+        let (id,handle) = start_pattern_listener(bindings.clone(), 2, 50, Arc::clone(&automation)).unwrap();
         *state.patterns.lock().unwrap() = Some(PatternListener {id,bindings,handle});
         *state.pattern_reserved.lock().unwrap() = vec![0x86];
         assert_ne!(unsafe {PostThreadMessageW(id,WM_HOTKEY,1,0)},0);
@@ -586,10 +604,6 @@ mod tests {
                     modifiers: 2,
                 },
                 Shortcut {
-                    key: 0x84,
-                    modifiers: 4,
-                },
-                Shortcut {
                     key: 0x85,
                     modifiers: 1,
                 },
@@ -599,10 +613,10 @@ mod tests {
             },
         )
         .unwrap();
-        for index in 1..=3 {
+        for index in 1..=2 {
             assert_ne!(unsafe { PostThreadMessageW(id, WM_HOTKEY, index, 0) }, 0);
         }
-        let actions: Vec<_> = (0..3)
+        let actions: Vec<_> = (0..2)
             .map(|_| rx.recv_timeout(std::time::Duration::from_secs(2)).unwrap())
             .collect();
         let state = MacroHotkeys::default();
@@ -612,10 +626,6 @@ mod tests {
                 record: Shortcut {
                     key: 0x83,
                     modifiers: 2,
-                },
-                stop: Shortcut {
-                    key: 0x84,
-                    modifiers: 4,
                 },
                 play: Shortcut {
                     key: 0x85,
@@ -632,10 +642,6 @@ mod tests {
                     modifiers: 2,
                 },
                 Shortcut {
-                    key: 0x84,
-                    modifiers: 4,
-                },
-                Shortcut {
                     key: 0x85,
                     modifiers: 1,
                 },
@@ -645,6 +651,6 @@ mod tests {
         .unwrap();
         assert_ne!(unsafe { PostThreadMessageW(id, WM_QUIT, 0, 0) }, 0);
         handle.join().unwrap();
-        assert_eq!(actions, vec![0, 1, 2]);
+        assert_eq!(actions, vec![0, 1]);
     }
 }

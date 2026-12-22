@@ -39,7 +39,7 @@ pub fn set_macro_patterns(
     hotkeys: State<'_, MacroHotkeys>,
 ) -> Result<(), String> {
     if let Some(keys) = hotkeys.active_keys()? {
-        let reserved = [keys.record.key as u8, keys.stop.key as u8, keys.play.key as u8];
+        let reserved = [keys.record.key as u8, keys.play.key as u8];
         if patterns.iter().any(|pattern| pattern.keys.iter().any(|key| reserved.contains(key))) {
             return Err("แพตเทิร์นมีปุ่มที่ใช้เป็นปุ่มลัด กรุณาเปลี่ยนหรือปิดปุ่มลัดก่อน".into());
         }

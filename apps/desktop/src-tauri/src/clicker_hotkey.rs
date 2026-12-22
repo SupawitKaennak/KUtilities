@@ -13,10 +13,7 @@ pub struct ClickerSettings {
 }
 impl ClickerSettings {
     fn validate(&self) -> Result<(), String> {
-        if !((112..=122).contains(&self.key)
-            || ((48..=57).contains(&self.key) || (65..=90).contains(&self.key))
-                && self.modifiers != 0)
-            || self.modifiers & !7 != 0
+        if !(crate::macro_hotkeys::Shortcut { key: self.key, modifiers: self.modifiers }).valid()
             || !(1..=60_000).contains(&self.interval_ms)
             || !(1..=10_000).contains(&self.count)
             || !["left", "right"].contains(&self.button.as_str())
@@ -185,8 +182,8 @@ mod tests {
         }
         use windows_sys::Win32::UI::WindowsAndMessaging::{PostThreadMessageW, WM_HOTKEY, WM_QUIT};
         let (tx, rx) = std::sync::mpsc::channel();
-        // F23 with Ctrl+Alt+Shift is unlikely to interfere with an actual shortcut.
-        let (id, handle) = register_listener(0x86, 7, move || {
+        // Numpad 0 with all modifiers tests a newly supported shortcut.
+        let (id, handle) = register_listener(0x60, 7, move || {
             let _ = tx.send(());
         })
         .unwrap();
@@ -219,6 +216,10 @@ mod tests {
         assert!(s.validate().is_ok());
         s.key = 119;
         assert!(s.validate().is_ok());
+        s.key = 96; assert!(s.validate().is_ok());
+        s.key = 38; assert!(s.validate().is_ok());
+        s.key = 135; assert!(s.validate().is_ok());
+        s.key = 123; assert!(s.validate().is_err());
         s.key = 65;
         assert!(s.validate().is_err());
         s.modifiers = 2;

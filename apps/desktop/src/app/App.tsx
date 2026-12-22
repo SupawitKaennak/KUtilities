@@ -1,3 +1,4 @@
+import { flushKeySaves } from "../features/ai/assistant-store";
 import { MiniToolbar } from "./components/MiniToolbar";
 import { HomeDashboard } from "./components/HomeDashboard";
 import { ToolDialog } from "./components/ToolDialog";
@@ -67,6 +68,7 @@ export default function App() {
         // Finish outstanding native calls before final cleanup so they cannot
         // restart automation after it has been stopped. Do not wait forever.
         await withTimeout(toolGate.settle(), 5000);
+        await withTimeout(flushKeySaves(), 5000).catch(()=>{});
         if (isTauri()) {
           await withTimeout(stopAllBackground(), 5000);
           await withTimeout(rawInvoke("exit_after_cleanup"), 5000);

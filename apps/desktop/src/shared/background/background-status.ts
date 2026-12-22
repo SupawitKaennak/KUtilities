@@ -1,6 +1,6 @@
 import { toolDefinitions, type ToolId } from "../contracts/tool-definitions.ts";
 export type { ToolId } from "../contracts/tool-definitions.ts";
-export type BackgroundState = { activities:string[]; clicker:unknown|null; macro_keys:unknown|null; patterns:boolean; launcher:boolean };
+export type BackgroundState = { activities:string[]; clicker:unknown|null; macro_keys:unknown|null; patterns:boolean; keyboard?:boolean; launcher:boolean };
 export const emptyBackground:BackgroundState={activities:[],clicker:null,macro_keys:null,patterns:false,launcher:false};
 export type ToolActivity={kind:"running"|"recording"|"playing"|"clicking"|"shortcut"; details:string[]};
 const activityTools:Record<string,ToolId>=Object.fromEntries(toolDefinitions.flatMap(tool=>tool.activities.map(activity=>[activity,tool.id])));
@@ -11,6 +11,7 @@ export function toolActivity(state:BackgroundState, tool:ToolId):ToolActivity|nu
     if(state.clicker)shortcuts.push("Auto Clicker");
     if(state.macro_keys)shortcuts.push("Macro");
     if(state.patterns)shortcuts.push("Pattern");
+    if(state.keyboard)shortcuts.push("Keyboard");
   }
   if(tool==="launcher"&&state.launcher)shortcuts.push("Launcher");
   if(running.length){
@@ -21,7 +22,7 @@ export function toolActivity(state:BackgroundState, tool:ToolId):ToolActivity|nu
   return null;
 }
 export function hasBackground(state:BackgroundState):boolean {
-  return state.activities.length>0||!!state.clicker||!!state.macro_keys||state.patterns||state.launcher;
+  return state.activities.length>0||!!state.clicker||!!state.macro_keys||state.patterns||!!state.keyboard||state.launcher;
 }
 
 export function activityLabel(kind:ToolActivity["kind"]):string {
