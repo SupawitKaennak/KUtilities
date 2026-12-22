@@ -214,7 +214,7 @@ mod tests {
     use super::*;
     use std::os::windows::process::CommandExt;
     use std::process::{Child, Command};
-    use windows_sys::Win32::{Foundation::{CloseHandle, FILETIME}, System::Threading::{GetPriorityClass, GetProcessTimes, OpenProcess, SetPriorityClass, ABOVE_NORMAL_PRIORITY_CLASS, BELOW_NORMAL_PRIORITY_CLASS, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_INFORMATION}};
+    use windows_sys::Win32::{Foundation::{CloseHandle, FILETIME}, System::Threading::{GetPriorityClass, GetProcessTimes, OpenProcess, SetPriorityClass, ABOVE_NORMAL_PRIORITY_CLASS, BELOW_NORMAL_PRIORITY_CLASS, NORMAL_PRIORITY_CLASS, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_INFORMATION}};
     struct ChildGuard(Child);
     impl Drop for ChildGuard { fn drop(&mut self) { let _ = self.0.kill(); let _ = self.0.wait(); } }
     fn identity(pid: u32) -> (String, u32, isize) {
@@ -239,8 +239,14 @@ mod tests {
     #[test]
     fn boost_restores_child_and_respects_external_changes() {
         let child=Command::new("powershell.exe").args(["-NoProfile","-NonInteractive","-Command","Start-Sleep -Seconds 30"]).creation_flags(0x08000000).spawn().unwrap();
-        let child=ChildGuard(child); let pid=child.0.id(); let (token,original,raw)=identity(pid);
+        let child=ChildGuard(child); let pid=child.0.id(); let (token,_,raw)=identity(pid);
         let h=raw as *mut std::ffi::c_void;
+        // CI runners may start their children at Below normal (or another class).
+        // Establish a known baseline on our own disposable child before testing
+        // changes and restoration; otherwise setting Below normal can be a no-op.
+        assert_ne!(unsafe {SetPriorityClass(h, NORMAL_PRIORITY_CLASS)}, 0, "failed to set test baseline: {}", std::io::Error::last_os_error());
+        let original = unsafe {GetPriorityClass(h)};
+        assert_eq!(original, NORMAL_PRIORITY_CLASS);
         let manager=BoostManager::default();
         assert!(manager.start(pid,"1").is_err());
         assert!(manager.status().unwrap().is_none());
