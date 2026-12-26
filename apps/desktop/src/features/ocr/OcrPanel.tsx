@@ -1,6 +1,8 @@
 import { invoke as invokeRaw } from "@tauri-apps/api/core";
 import { DependencyNotice } from "../../shared/dependencies/DependencyNotice";
 import SdxlSettings from "./SdxlSettings";
+import TranslationSettings from "./TranslationSettings";
+import { keySnapshot, subscribeKeys, readTranslationConfig, saveTranslationConfig } from "./translation-store";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { ClipboardPaste, ImagePlus, Scan, Download, Languages, Copy } from "lucide-react";
@@ -20,6 +22,9 @@ const sleep=(ms:number)=>new Promise(resolve=>setTimeout(resolve,ms));
 export default function OcrPanel(){
  const call=useToolCall(),task=usePanelTask();
  const workspace=useSyncExternalStore(subscribeInpaintWorkspace,getInpaintWorkspace,getInpaintWorkspace);
+ const [translation,setTranslation]=useState(readTranslationConfig),credentials=useSyncExternalStore(subscribeKeys,keySnapshot,keySnapshot);
+ const [tab,setTab]=useState<"work"|"provider"|"models">("work");
+ useEffect(()=>saveTranslationConfig(translation),[translation]);
  const [source,setSource]=useState(""),[language,setLanguage]=useState("multi"),[target,setTarget]=useState("th"),[blocks,setBlocks]=useState<TextBlock[]>([]),[view,setView]=useState(true);
  const [cleanVersion,setCleanVersion]=useState(0),[paddleReady,setPaddleReady]=useState<boolean|undefined>(),[capture,setCapture]=useState(false);
  const generation=useRef(0),fileRef=useRef<HTMLInputElement>(null),canvasRef=useRef<HTMLCanvasElement>(null),imageRef=useRef<HTMLImageElement|null>(null),cleanedRef=useRef<HTMLImageElement|null>(null),urlRef=useRef(""),viewJob=useRef<number|null>(null);
@@ -70,12 +75,15 @@ export default function OcrPanel(){
 
  const translate=async(items:TextBlock[],id:number)=>{
   if(!items.length)return;
-  const result=await call<string[]>("translate_google",{texts:items.map(b=>b.text.replace(/[\r\n]+/g," ")),target});
+  const texts=items.map(b=>b.text.replace(/[\r\n]+/g," "));
+  const provider=translation.provider;
+  const result=provider==="google"?await call<string[]>("translate_google",{texts,target}):await call<string[]>("ocr_translate_ai",{request:{provider,apiKey:provider==="ollama"?"":credentials.keys[provider],model:translation.models[provider],baseUrl:translation.baseUrl,target,texts}});
   if(generation.current===id){const next=items.map((b,i)=>({...b,translation:result[i]??""}));setBlocks(next);updateOcrDraft({blocks:next});if(viewJob.current!==null)updateInpaintWorkspace(viewJob.current,{blocks:next})}
  };
  const process=async(blob:Blob)=>{
   if(getInpaintWorkspace()?.status==="running")throw new Error(t("รอให้ SDXL ทำงานเสร็จก่อนเปลี่ยนภาพ"));
   if(blob.size>24*1024*1024)throw new Error(t("ภาพใหญ่เกิน 24 MB"));
+  setTab("work");
   const id=++generation.current,url=URL.createObjectURL(blob);
   let img:HTMLImageElement;try{img=await loadImage(url)}catch(e){URL.revokeObjectURL(url);throw e}
   if(img.naturalWidth*img.naturalHeight>16000000){URL.revokeObjectURL(url);throw new Error(t("ภาพใหญ่เกิน 16 ล้านพิกเซล"))}
@@ -91,7 +99,7 @@ export default function OcrPanel(){
  useEffect(()=>{const handle=(event:ClipboardEvent)=>{
   if(busy)return;const el=event.target as HTMLElement;if(el?.closest("input, textarea, [contenteditable=true]"))return;
   const image=Array.from(event.clipboardData?.files??[]).find(f=>f.type.startsWith("image/"));if(image){event.preventDefault();void task.run(()=>process(image))}
- };window.addEventListener("paste",handle);return()=>window.removeEventListener("paste",handle)},[language,target,busy]);
+ };window.addEventListener("paste",handle);return()=>window.removeEventListener("paste",handle)},[language,target,busy,translation,credentials]);
  useEffect(()=>{if(!imageRef.current||!canvasRef.current)return;const output=renderImage(imageRef.current,blocks,view,cleanedRef.current);const canvas=canvasRef.current;canvas.width=output.width;canvas.height=output.height;canvas.getContext("2d")?.drawImage(output,0,0)},[source,blocks,view,cleanVersion]);
  const fromClipboard=()=>task.run(async()=>{const bytes=await call<ArrayBuffer>("ocr_clipboard_png");await process(new Blob([bytes],{type:"image/png"}))});
  const screen=()=>task.run(async()=>{
@@ -128,14 +136,21 @@ export default function OcrPanel(){
  const workspaceMessage=currentWorkspace?.status==="complete"?t("เติมพื้นหลังเสร็จแล้ว"):currentWorkspace?.status==="needs-retry"?t("ตำแหน่งข้อความเปลี่ยน กรุณาประมวลผล SDXL ใหม่"):"";
  const workspaceError=currentWorkspace?.status==="failed"?currentWorkspace.error:"";
  return <div className="ocr-workspace">
-  <p className="hint">{t("วางภาพด้วย Ctrl+V เลือกไฟล์ หรือจับภาพหน้าจอ · อ่านภาพในเครื่องด้วย PaddleOCR และส่งเฉพาะข้อความไปแปลกับ Google Translate")}</p>
+  <div className="ocr-tabs" role="tablist" aria-label={t("ส่วนของ OCR และการแปล")}>{([["work","แปลภาพ"],["provider","ตั้งค่าบริการแปล"],["models","โมเดลและเครื่องมือเสริม"]] as const).map(([id,label])=><button key={id} id={`ocr-tab-${id}`} role="tab" aria-selected={tab===id} aria-controls={`ocr-panel-${id}`} onClick={()=>setTab(id)}>{t(label)}</button>)}</div>
+  {busy&&<p className="hint" role="status">{capture?t("เลือกพื้นที่ด้วยเครื่องมือจับภาพ Windows…"):inpainting?t("กำลังเติมพื้นหลังด้วย SDXL อาจใช้เวลาหลายนาที…"):t("กำลังอ่านข้อความและแปล…")}</p>}
+  <PanelFeedback message={task.message||workspaceMessage} error={task.error||workspaceError}/>
+  <section className="ocr-tab-panel" role="tabpanel" id="ocr-panel-work" aria-labelledby="ocr-tab-work" hidden={tab!=="work"}>
+  <p className="hint">{t("วางภาพด้วย Ctrl+V เลือกไฟล์ หรือจับภาพหน้าจอ · อ่านภาพในเครื่องด้วย PaddleOCR และเลือกบริการแปลข้อความได้")}</p>
   <div className="ocr-toolbar"><button className="secondary" disabled={busy} onClick={()=>fileRef.current?.click()}><ImagePlus size={15}/>{t("เลือกภาพ")}</button><input ref={fileRef} type="file" accept="image/*" hidden onChange={e=>{const f=e.target.files?.[0];e.target.value="";if(f)void task.run(()=>process(f))}}/><button className="secondary" disabled={busy} onClick={()=>void fromClipboard()}><ClipboardPaste size={15}/>{t("วางภาพ")}</button><button className="secondary" disabled={busy} onClick={()=>void screen()}><Scan size={15}/>{t("จับภาพหน้าจอ")}</button></div>
   <div className="ocr-settings"><label>{t("ภาษาต้นฉบับ (OCR)")}<select value={language} disabled={busy} onChange={e=>changeLanguage(e.target.value)}><option value="multi">English / 日本語 / 中文</option><option value="thai">ไทย / English</option></select></label><label>{t("แปลเป็น")}<select value={target} disabled={busy} onChange={e=>changeTarget(e.target.value)}><option value="th">ไทย</option><option value="en">English</option><option value="ja">日本語</option><option value="zh-CN">中文</option><option value="ko">한국어</option><option value="fr">Français</option><option value="de">Deutsch</option><option value="es">Español</option></select></label><button className="primary" disabled={busy||!blocks.length} onClick={()=>void task.run(()=>translate(blocks,generation.current))}><Languages size={15}/>{t("แปลอีกครั้ง")}</button></div>
-  <DependencyNotice owner="ocr" items={[{id:"paddleocr",name:"PaddleOCR ONNX",purpose:"โมเดลอ่านข้อความในเครื่อง",installed:paddleReady}]}/>
-  <SdxlSettings ready={!!source&&blocks.some(b=>!!b.translation.trim())} busy={busy} onInpaint={runInpaint}/>
-  {busy&&<p className="hint">{capture?t("เลือกพื้นที่ด้วยเครื่องมือจับภาพ Windows…"):inpainting?t("กำลังเติมพื้นหลังด้วย SDXL อาจใช้เวลาหลายนาที…"):t("กำลังอ่านข้อความและแปล…")}</p>}
-  <PanelFeedback message={task.message||workspaceMessage} error={task.error||workspaceError}/>
+  <div className="ocr-provider-summary"><span>{t("บริการแปลที่ใช้อยู่")}: <strong>{({google:"Google Translate",openai:"OpenAI",gemini:"Gemini",groq:"Groq",openrouter:"OpenRouter",ollama:"Ollama",custom:"OpenAI-compatible"} as const)[translation.provider]}</strong></span><button className="secondary" onClick={()=>setTab("provider")}>{t("ตั้งค่า")}</button></div>
   {source?<><div className="ocr-preview-header"><strong>{t("ภาพตัวอย่าง")}</strong><div><button className="secondary" onClick={toggleView}>{view?t("ดูภาพต้นฉบับ"):t("ดูภาพแปล")}</button><button className="secondary" onClick={download}><Download size={14}/>{t("บันทึก PNG")}</button></div></div><div className="ocr-preview"><canvas ref={canvasRef}/></div><p className="hint">{t("ตำแหน่ง มุม สี และพื้นหลังเป็นค่าประมาณ ตรวจสอบและแก้ไขก่อนบันทึก")}</p></>:<div className="ocr-empty"><ImagePlus size={28}/><strong>{t("วางภาพที่นี่ด้วย Ctrl+V")}</strong><span>{t("หรือเลือกภาพ / จับภาพหน้าจอ")}</span></div>}
   {!!blocks.length&&<section className="ocr-blocks"><div className="ocr-preview-header"><strong>{t("ข้อความที่ตรวจพบ")} ({blocks.length})</strong><button className="secondary" onClick={()=>void call("write_clipboard",{text:blocks.map(b=>b.text).join("\n")})}><Copy size={14}/>{t("คัดลอกต้นฉบับ")}</button></div>{blocks.map((b,i)=><div className="ocr-block" key={i}><div className="ocr-block-original"><span>{i+1}</span><p>{b.text}</p><small>{Math.round(b.confidence*100)}%</small></div><div className="ocr-block-edit"><input value={b.translation} placeholder={t("ใส่คำแปล")} onChange={e=>update(i,{translation:e.target.value})}/><label title={t("สีตัวอักษร")}><input type="color" value={b.color||"#ffffff"} onChange={e=>update(i,{color:e.target.value})}/></label><label title={t("สีขอบตัวอักษร")}><input type="color" value={b.border||"#000000"} onChange={e=>update(i,{border:e.target.value})}/></label></div></div>)}</section>}
+  </section>
+  <section className="ocr-tab-panel" role="tabpanel" id="ocr-panel-provider" aria-labelledby="ocr-tab-provider" hidden={tab!=="provider"}><TranslationSettings config={translation} setConfig={setTranslation} busy={busy}/></section>
+  <section className="ocr-tab-panel" role="tabpanel" id="ocr-panel-models" aria-labelledby="ocr-tab-models" hidden={tab!=="models"}>
+   <DependencyNotice owner="ocr" items={[{id:"paddleocr",name:"PaddleOCR ONNX",purpose:"โมเดลอ่านข้อความในเครื่อง",installed:paddleReady}]}/>
+   <SdxlSettings ready={!!source&&blocks.some(b=>!!b.translation.trim())} busy={busy} onInpaint={runInpaint}/>
+  </section>
  </div>;
 }

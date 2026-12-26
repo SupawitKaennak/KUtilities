@@ -8,5 +8,8 @@ test("tool definitions have unique IDs, activity owners and valid stop targets",
  for(const tool of toolDefinitions){assert.equal(findTool(tool.id),tool);if(tool.activities.length)assert.ok(tool.stopTargets.length);}
  assert.deepEqual(findTool("macro").stopTargets,["clicker","macro"]);
  assert.equal(findTool("disk").popup,"wide");
+ assert.equal(findTool("files").hidden,undefined);
+ for(const id of ["disk","clean","recovery"]){assert.equal(findTool(id).hidden,true);assert.equal(findTool(id).parent,"files");}
+ assert.deepEqual(findTool("files").stopTargets,["disk","clean","recovery"]);
  assert.deepEqual([...allStopTargets].sort(),["launcher","clicker","macro","monitor","disk","media","clean","recovery","ai","clipboard","ocr","gpu-driver"].sort());
 });

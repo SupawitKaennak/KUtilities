@@ -2,7 +2,9 @@
   "identifier": "default",
   "description": "Main application window",
   "windows": [
-    "main"
+    "main",
+    "toolbar-submenu-files",
+    "toolbar-submenu-network"
   ],
   "permissions": [
     "core:default",

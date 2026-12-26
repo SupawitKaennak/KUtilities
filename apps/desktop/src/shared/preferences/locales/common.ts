@@ -1,4 +1,7 @@
 export const translations: Record<string, string> = {
+  "วงล้อเครื่องมือ": "Tool wheel",
+  "เปิดวงล้อเครื่องมือ": "Open tool wheel",
+  "ปิดวงล้อเครื่องมือ": "Close tool wheel",
   "ค้นหา ตรวจสอบ และจัดการโปรเซสที่กำลังทำงาน": "Find, inspect and manage running processes",
   "บังคับปิด": "End task",
   "บังคับปิด {0} (PID {1}) หรือไม่? ข้อมูลที่ยังไม่บันทึกอาจสูญหาย": "Force close {0} (PID {1})? Unsaved data may be lost.",

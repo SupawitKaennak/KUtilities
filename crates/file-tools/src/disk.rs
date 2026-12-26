@@ -138,8 +138,9 @@ impl Scan {
                         continue;
                     }
                 };
-                let path = entry.path();
-                let meta = match std::fs::symlink_metadata(&path) {
+                // On Windows this reuses directory enumeration data instead of
+                // reopening each path. DirEntry::metadata does not follow symlinks.
+                let meta = match entry.metadata() {
                     Ok(v) => v,
                     Err(_) => {
                         self.skipped.fetch_add(1, Ordering::Relaxed);
@@ -180,7 +181,7 @@ impl Scan {
                 });
                 nodes[parent].children.push(id);
                 if directory {
-                    stack.push((path, id));
+                    stack.push((entry.path(), id));
                 }
             }
         }

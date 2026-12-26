@@ -1,0 +1,10 @@
+.submenu-document,.submenu-document body,.submenu-document #root{width:100%;height:100%;margin:0;background:transparent!important;overflow:hidden}
+.toolbar-submenu{position:relative;width:100vw;height:100vh;background:transparent;color:#f2f2f2}
+.toolbar-submenu button{position:absolute;display:grid;place-items:center;width:min(50px,38vw,38vh);height:min(50px,38vw,38vh);transform:translate(-50%,-50%);border:1px solid #555;border-radius:50%;background:#1d1d1d;color:#eee;box-shadow:0 5px 16px #0008;cursor:pointer;transition:background .16s,border-color .16s,scale .16s}
+.toolbar-submenu button:hover,.toolbar-submenu button:focus-visible{background:#373737;border-color:#aaa;scale:1.09;outline:none}
+.toolbar-submenu button:focus-visible{outline:2px solid #ddd;outline-offset:3px}
+.toolbar-submenu [role=alert]{position:absolute;inset:auto 4px 4px;padding:5px;border-radius:5px;background:#222;color:var(--status-danger);font-size:10px}
+html[data-theme=light] .toolbar-submenu button{background:#f8f8f8;color:#292929;border-color:#b5b5b5;box-shadow:0 5px 16px #0003}
+html[data-theme=light] .toolbar-submenu button:hover,html[data-theme=light] .toolbar-submenu button:focus-visible{background:#e5e5e5;border-color:#888}
+.mini-group-marker{position:absolute;right:3px;bottom:4px;width:5px;height:5px;border-right:1px solid currentColor;border-bottom:1px solid currentColor;transform:rotate(45deg);opacity:.75}
+.mini-bar-vertical .mini-group-marker{transform:rotate(-45deg)}

@@ -6,6 +6,7 @@ mod keyboard_hotkeys;
 mod utilities;
 mod zones;
 mod window_mode;
+mod toolbar_submenu;
 mod toolbar_tooltip;
 mod storage;
 mod clipboard_watch;
@@ -81,6 +82,9 @@ fn main() {
             toolbar_tooltip::show_toolbar_tooltip,
             toolbar_tooltip::hide_toolbar_tooltip,
             window_mode::window_display_mode,
+            toolbar_submenu::show_toolbar_submenu,
+            toolbar_submenu::toolbar_submenu_select,
+            toolbar_submenu::toolbar_submenu_dismiss,
             window_mode::window_set_pin,
             basic::exit_after_cleanup,
             disk::list_disks,
@@ -133,6 +137,8 @@ fn main() {
             utilities::ocr::ocr_clipboard_sequence,
             utilities::ocr::ocr_capture_status,
             utilities::ocr::translate_google,
+            utilities::ocr_translate::ocr_translation_models,
+            utilities::ocr_translate::ocr_translate_ai,
             utilities::sdxl::sdxl_status,
             utilities::sdxl::sdxl_start,
             utilities::sdxl::sdxl_inpaint,
@@ -142,6 +148,10 @@ fn main() {
             utilities::converter::converter_cancel,
             utilities::dialogs::choose_files,
             utilities::network::network_check,
+            utilities::network::network_ping_many,
+            utilities::firewall::network_adapters,
+            utilities::firewall::firewall_snapshot,
+            utilities::firewall::firewall_change,
             utilities::ai::ai_server_status,
             utilities::ai::ai_start_server,
             utilities::ai::ai_stop_server,

@@ -1,10 +1,10 @@
 [workspace]
-resolver = "2"
+resolver = "3"
 members = ["apps/desktop/src-tauri", "crates/*"]
 
 [workspace.package]
-version = "0.1.0"
-edition = "2021"
+version = "0.1.0-alpha"
+edition = "2024"
 license = "Apache-2.0"
 
 [workspace.dependencies]

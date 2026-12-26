@@ -4,7 +4,8 @@ import { activityLabel, emptyBackground, hasBackground, toolActivity } from "../
 
 test("maps independent background jobs to the matching menu only",()=>{
   const state={...emptyBackground,activities:["Disk Analyzer","File Converter","Clipboard"]};
-  assert.deepEqual(toolActivity(state,"disk"),{kind:"running",details:["Disk Analyzer"]});
+  assert.deepEqual(toolActivity(state,"files"),{kind:"running",details:["Disk Analyzer"]});
+  assert.equal(toolActivity(state,"disk"),null);
   assert.deepEqual(toolActivity(state,"media"),{kind:"running",details:["File Converter"]});
   assert.deepEqual(toolActivity(state,"clipboard"),{kind:"running",details:["Clipboard"]});
   assert.equal(toolActivity(state,"macro"),null);

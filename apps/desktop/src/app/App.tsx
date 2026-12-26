@@ -1,11 +1,12 @@
 import { flushKeySaves } from "../features/ai/assistant-store";
+import { flushTranslationKeys } from "../features/ocr/translation-store";
 import { MiniToolbar } from "./components/MiniToolbar";
 import { HomeDashboard } from "./components/HomeDashboard";
 import { ToolDialog } from "./components/ToolDialog";
 import { ToolContent } from "./ToolContent";
 import { t } from "../shared/preferences/preference-store";
 import { usePreferences } from "../shared/preferences/preference-store";
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { invoke as rawInvoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -16,6 +17,7 @@ import { stopAllBackground, useBackground } from "../shared/background/backgroun
 import { type ToolId } from "../shared/background/background-status";
 import { Command } from "lucide-react";
 import { tools } from "./tool-catalog";
+import { type ToolbarSection } from "./toolbar-groups";
 
 const roadmap: Partial<Record<ToolId, string[]>> = {
   clicker:["ตั้งช่วงเวลาและหยุดการคลิกอัตโนมัติ"],
@@ -37,7 +39,10 @@ export default function App() {
   const background=useBackground();
   const [active, setActive] = useState<ToolId | null>(null);
   const [storageDrive,setStorageDrive]=useState("");
+  const [section,setSection]=useState<ToolbarSection|undefined>();
   const [barMode, setBarMode] = useState<"vertical" | "horizontal" | null>(null);
+  const [wheelExpanded,setWheelExpanded]=useState(false);
+  const [wheelClosing,setWheelClosing]=useState(false);
   const barRef = useRef<"vertical" | "horizontal" | null>(null);
   const tooltip=useToolbarTooltip(barMode==="vertical");
   const [pinned, setPinned] = useState(false);
@@ -50,6 +55,7 @@ export default function App() {
   const [transitioning, setTransitioning] = useState(false);
   const [error, setError] = useState("");
   const selected = tools.find(t => t.id === active);
+  useLayoutEffect(()=>{document.documentElement.classList.toggle("wheel-document",!!barMode&&!active);return()=>document.documentElement.classList.remove("wheel-document")},[barMode,active]);
   useEffect(()=>{if(!active)return;const previous=document.body.style.overflow;document.body.style.overflow="hidden";return()=>{document.body.style.overflow=previous}},[active]);
   const navigate = async (next: ToolId | null, exit = false) => {
     if (exit) exitRequested.current = true;
@@ -68,7 +74,7 @@ export default function App() {
         // Finish outstanding native calls before final cleanup so they cannot
         // restart automation after it has been stopped. Do not wait forever.
         await withTimeout(toolGate.settle(), 5000);
-        await withTimeout(flushKeySaves(), 5000).catch(()=>{});
+        await withTimeout(Promise.all([flushKeySaves(),flushTranslationKeys()]), 5000).catch(()=>{});
         if (isTauri()) {
           await withTimeout(stopAllBackground(), 5000);
           await withTimeout(rawInvoke("exit_after_cleanup"), 5000);
@@ -85,25 +91,40 @@ export default function App() {
       if (exitRequested.current && !exit) void navigate(null, true);
     }
   };
-  const open = (id: ToolId) => { setStorageDrive(""); void navigate(id); };
+  const open = (id: ToolId) => { setStorageDrive(""); setSection(undefined); void navigate(id); };
   const changeBar = async (mode: "vertical" | "horizontal" | null) => {
     if (barBusyRef.current || transitionRef.current || activeRef.current) return;
     barBusyRef.current=true; setBarBusy(true); setError("");tooltip.hide();
     try {
       if (isTauri()) await rawInvoke("window_display_mode", {mode:mode ?? "normal",pinned:pinnedRef.current,itemCount:tools.length});
+      setWheelExpanded(false);
       barRef.current=mode; setBarMode(mode);
     } catch (e) { setError(t("เปลี่ยนขนาดหน้าต่างไม่สำเร็จ: {0}",String(e))); }
     finally { barBusyRef.current=false; setBarBusy(false); }
   };
-  const openFromBar = async (id: ToolId) => {
+  const openFromBar = async (id: ToolId, selectedSection?:ToolbarSection) => {
     setStorageDrive("");
     if (barBusyRef.current || transitionRef.current) return;
     barBusyRef.current=true; setBarBusy(true); setError("");tooltip.hide();
     try {
+      setSection(selectedSection);
       if (isTauri()) await rawInvoke("window_display_mode", {mode:"popup",pinned:pinnedRef.current,itemCount:tools.length,popupWide:tools.find(tool=>tool.id===id)?.popup!=="standard",anchorMode:barRef.current});
+      setWheelExpanded(false);
       await navigate(id);
+      if(isTauri())await getCurrentWindow().setFocus();
     } catch (e) { setError(t("เปลี่ยนขนาดหน้าต่างไม่สำเร็จ: {0}",String(e))); }
     finally { barBusyRef.current=false; setBarBusy(false); }
+  };
+  const toggleWheel = async () => {
+    if(barBusyRef.current||transitionRef.current||!barRef.current||activeRef.current)return;
+    barBusyRef.current=true;setBarBusy(true);setError("");tooltip.hide();
+    const next=!wheelExpanded;
+    try {
+      if(!next){setWheelClosing(true);if(!window.matchMedia("(prefers-reduced-motion: reduce)").matches)await new Promise(resolve=>setTimeout(resolve,280));}
+      if(isTauri())await rawInvoke("window_display_mode",{mode:next?"wheel_open":"horizontal",pinned:pinnedRef.current,itemCount:tools.length});
+      setWheelExpanded(next);
+    } catch(e){setError(t("เปลี่ยนขนาดหน้าต่างไม่สำเร็จ: {0}",String(e)));}
+    finally{setWheelClosing(false);barBusyRef.current=false;setBarBusy(false);}
   };
   const togglePin = async () => {
     if (barBusyRef.current || transitionRef.current) return;
@@ -122,9 +143,9 @@ export default function App() {
     return()=>{disposed=true;remove?.();};
   }, []);
   useEffect(() => {
-    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape" && activeRef.current) void navigate(null); };
+    const onKey = (event: KeyboardEvent) => { if(event.key!=="Escape")return;if(activeRef.current)void navigate(null);else if(wheelExpanded)void toggleWheel(); };
     window.addEventListener("keydown", onKey); return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [wheelExpanded]);
   useEffect(() => {
     if (!isTauri()) return;
     let disposed=false;let remove:undefined|(()=>void);
@@ -150,14 +171,14 @@ export default function App() {
     if(!(target instanceof Element)||target.closest("button, input, select, textarea, a"))return;
     event.preventDefault();void getCurrentWindow().startDragging().catch(e=>setError(t("ลากหน้าต่างไม่สำเร็จ: {0}",String(e))));
   };
-  if (barMode && !active) return <MiniToolbar barMode={barMode} barBusy={barBusy} transitioning={transitioning} pinned={pinned} error={error} setError={setError} onOpenFromBar={openFromBar} onChangeBar={changeBar} onTogglePin={togglePin} onDragBar={dragBar} tooltip={tooltip} background={background}/>;
+  if (barMode && !active) return <MiniToolbar expanded={wheelExpanded} closing={wheelClosing} barBusy={barBusy} transitioning={transitioning} pinned={pinned} error={error} setError={setError} onOpenFromBar={openFromBar} onChangeBar={changeBar} onToggleWheel={toggleWheel} onTogglePin={togglePin} onDragBar={dragBar} tooltip={tooltip} background={background}/>;
   return <main className={`min-h-screen bg-[#0b0b0b] text-[#f4f4f4] ${barMode?"mini-popup":""}`}>
     <HomeDashboard transitioning={transitioning} barBusy={barBusy} onOpen={open} onChangeBar={changeBar} background={background}/>
     {activeStop}
     {!selected && error && <div className="feedback error" role="alert">{error}</div>}
     {selected && <ToolDialog selected={selected} active={active} onClose={()=>void navigate(null)} onDragPopup={dragPopup}>
       <div className="pt-5">
-        <ToolContent id={selected.id} drive={storageDrive} onClose={()=>void navigate(null)} onOpen={open} onStorage={(tool,drive)=>{setStorageDrive(drive);void navigate(tool)}}/>
+        <ToolContent id={selected.id} drive={storageDrive} section={section} onClose={()=>void navigate(null)} onOpen={open} onStorage={(tool,drive)=>{setStorageDrive(drive);void navigate(tool)}}/>
         {!selected.ready && <div className="planned"><div className="planned-icon"><Command size={23}/></div><h3 className="mt-4 font-semibold">{t("กำลังวางแผนพัฒนา")}</h3><p className="mt-2 text-sm leading-relaxed text-zinc-500">{t("ฟีเจอร์นี้ยังไม่พร้อมใช้งาน")}</p><ul className="mt-4 space-y-2 text-sm text-zinc-400">{roadmap[selected.id]?.map(item => <li key={item}>• {t(item)}</li>)}</ul></div>}
         {error && <p className="feedback error" role="alert">{error}</p>}
       </div></ToolDialog>}

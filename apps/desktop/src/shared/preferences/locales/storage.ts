@@ -1,4 +1,11 @@
 export const translations: Record<string, string> = {
+  "วิเคราะห์ ล้าง และกู้คืนไฟล์": "Analyze, clean up and recover files",
+  "จัดการดิสก์และไฟล์": "Disk and file management",
+  "เลือกเครื่องมือจัดเก็บเพื่อเริ่มใช้งาน": "Choose a storage tool to get started",
+  "เครื่องมือจัดเก็บ": "Storage tools",
+  "หยุดงานนี้": "Stop this task",
+  "กำลังทำงาน": "Running",
+
   "ขนาดเป็นค่าประมาณจาก Windows · อัปเดตเมื่อไม่ได้เลือกรายการ · การสแกนและล้างทำงานต่อได้เมื่อปิดหน้านี้": "Sizes are estimated by Windows and updated when no categories are selected. Scans and cleanup continue after closing this page",
   "งานกู้ไฟล์ทำงานต่อเมื่อปิดหน้านี้ · ไฟล์ที่กู้ได้บางส่วนจะยังอยู่ในปลายทาง": "Recovery continues after closing this page. Partially recovered files remain at the destination",
   "กำลังอัปเดตขนาดจาก Windows…": "Updating sizes from Windows…",
