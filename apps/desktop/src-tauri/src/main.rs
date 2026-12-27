@@ -8,6 +8,7 @@ mod zones;
 mod window_mode;
 mod toolbar_submenu;
 mod toolbar_tooltip;
+mod startup;
 mod storage;
 mod clipboard_watch;
 
@@ -26,6 +27,8 @@ fn main() {
         return;
     }
     tauri::Builder::default()
+        .manage(startup::StartupState::default())
+        .setup(|app| { startup::start_watchdog(app.handle().clone()); Ok(()) })
         .manage(window_mode::WindowMode::default())
         .manage(std::sync::Arc::new(toolbar_tooltip::TooltipManager::default()))
         .manage(clipboard_watch::ClipboardWatcher::default())
@@ -48,6 +51,7 @@ fn main() {
             kutilities_ai_assistant::LocalServer::default(),
         ))
         .invoke_handler(tauri::generate_handler![
+            startup::reveal_main_window,
             clipboard_watch::clipboard_watch_set,
             clipboard_watch::clipboard_watch_status,
             basic::read_clipboard,

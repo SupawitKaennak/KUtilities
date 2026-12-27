@@ -1,4 +1,6 @@
 export const translations: Record<string, string> = {
+  "กำลังโหลดเครื่องมือ…": "Loading tool…",
+  "โหลดเครื่องมือไม่สำเร็จ กรุณาปิดแล้วเปิด KUtilities ใหม่": "Could not load this tool. Please restart KUtilities.",
   "วงล้อเครื่องมือ": "Tool wheel",
   "เปิดวงล้อเครื่องมือ": "Open tool wheel",
   "ปิดวงล้อเครื่องมือ": "Close tool wheel",

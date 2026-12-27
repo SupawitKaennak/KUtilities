@@ -15,8 +15,9 @@
         "title": "KUtilities",
         "width": 1040,
         "height": 820,
+        "visible": false,
         "transparent": true,
-        "backgroundColor": "#00000000",
+        "backgroundColor": "#0b0b0b",
         "minWidth": 720,
         "minHeight": 600,
         "center": true

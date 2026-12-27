@@ -1,5 +1,12 @@
 use std::sync::Mutex;
-use tauri::{LogicalSize, PhysicalPosition, PhysicalSize, WebviewWindow};
+use tauri::{LogicalSize, PhysicalPosition, PhysicalSize, WebviewWindow, window::Color};
+
+const NORMAL_BACKGROUND:Color=Color(11,11,11,255);
+const WHEEL_BACKGROUND:Color=Color(0,0,0,0);
+
+fn set_window_background(window:&WebviewWindow,color:Color)->Result<(),String>{
+    window.set_background_color(Some(color)).map_err(|e|e.to_string())
+}
 
 #[derive(Clone, Copy)]
 struct NormalBounds {
@@ -61,6 +68,8 @@ pub fn window_display_mode(
     let mut saved = state.saved.lock().map_err(|e| e.to_string())?;
     match mode.as_str() {
         "vertical" | "horizontal" => {
+            // Startup and ordinary windows have an opaque backing; only the wheel needs alpha.
+            set_window_background(&window,WHEEL_BACKGROUND)?;
             if saved.normal.is_none() {
                 saved.normal = Some(NormalBounds {
                     position: window.outer_position().map_err(|e| e.to_string())?,
@@ -160,6 +169,7 @@ pub fn window_display_mode(
         }
         "popup" => {
             if saved.normal.is_none() { return Err("Mini toolbar is not active".into()); }
+            set_window_background(&window,NORMAL_BACKGROUND)?;
             let pos = window.outer_position().map_err(|e| e.to_string())?;
             let anchor_pos=if saved.wheel_open {saved.wheel_anchor.take().map(|anchor|moved_anchor(anchor,pos)).unwrap_or(pos)}else{pos};
             let offset=(36.0*window.scale_factor().map_err(|e|e.to_string())?).round() as i64;
@@ -192,6 +202,7 @@ pub fn window_display_mode(
         }
         "expanded" | "normal" => {
             if let Some(bounds) = saved.normal {
+                set_window_background(&window,NORMAL_BACKGROUND)?;
                 if mode == "expanded" {
                     saved.mini_position = Some(window.outer_position().map_err(|e| e.to_string())?);
                 }
