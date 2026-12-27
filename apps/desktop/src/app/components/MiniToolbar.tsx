@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties, type MouseEventHandler, type PointerEvent } from "react";
-import { Box, Maximize2, Pin } from "lucide-react";
+import { Box, Maximize2, Pin, Power } from "lucide-react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { isTauri } from "@tauri-apps/api/core";
 import { t } from "../../shared/preferences/preference-store";
@@ -12,8 +12,8 @@ import { isToolbarGroup, toolbarGroups, type ToolbarGroup, type ToolbarSection }
 import { wheelPoint, childAngle } from "./wheel-layout";
 import "./wheel.css";
 
-type Props={expanded:boolean;closing:boolean;barBusy:boolean;transitioning:boolean;pinned:boolean;error:string;setError:(value:string)=>void;onOpenFromBar:(id:ToolId,section?:ToolbarSection)=>Promise<void>;onChangeBar:(mode:"vertical"|"horizontal"|null)=>Promise<void>;onToggleWheel:()=>Promise<void>;onTogglePin:()=>Promise<void>;onDragBar:MouseEventHandler<HTMLElement>;tooltip:ReturnType<typeof useToolbarTooltip>;background:ReturnType<typeof useBackground>};
-export function MiniToolbar({expanded,closing,barBusy,transitioning,pinned,error,setError,onOpenFromBar,onChangeBar,onToggleWheel,onTogglePin,onDragBar,tooltip,background}:Props){
+type Props={expanded:boolean;closing:boolean;barBusy:boolean;transitioning:boolean;pinned:boolean;error:string;setError:(value:string)=>void;onOpenFromBar:(id:ToolId,section?:ToolbarSection)=>Promise<void>;onChangeBar:(mode:"vertical"|"horizontal"|null)=>Promise<void>;onToggleWheel:()=>Promise<void>;onTogglePin:()=>Promise<void>;onExit:()=>void;onDragBar:MouseEventHandler<HTMLElement>;tooltip:ReturnType<typeof useToolbarTooltip>;background:ReturnType<typeof useBackground>};
+export function MiniToolbar({expanded,closing,barBusy,transitioning,pinned,error,setError,onOpenFromBar,onChangeBar,onToggleWheel,onTogglePin,onExit,onDragBar,tooltip,background}:Props){
  const [group,setGroup]=useState<ToolbarGroup|null>(null);
  useEffect(()=>{if(!expanded)setGroup(null)},[expanded]);
  const pointer=useRef<{x:number;y:number;dragged:boolean}|null>(null);
@@ -34,7 +34,7 @@ export function MiniToolbar({expanded,closing,barBusy,transitioning,pinned,error
   </div>{group&&<><div className="wheel-outer-guide" aria-hidden="true"/><div role="menu" aria-label={tools.find(tool=>tool.id===group)?.name??group}>
    {toolbarGroups[group].map((item,index)=>{const own=findTool(item.id as ToolId);const active=own?.activities.some(name=>background.state.activities.includes(name))??false;const stopping=background.stopping.has(item.id as ToolId);return <div className="wheel-item wheel-child" key={item.id} style={{...position(childAngle(groupAngle,index,toolbarGroups[group].length),41),animationDelay:`${index*30}ms`}}><button className="wheel-node" role="menuitem" {...tooltip.bind(t(item.label))} aria-label={t(item.label)} disabled={busy||stopping} onClick={()=>void onOpenFromBar(group,item.id)}><item.icon size={20}/>{active&&<span className="wheel-status running" aria-hidden="true"/>}</button>{active&&<button className="wheel-stop" {...tooltip.bind(t("หยุด {0}",item.label))} aria-label={t("หยุด {0}",item.label)} disabled={stopping} onClick={()=>void background.stop(item.id as ToolId)}><span/></button>}</div>})}
   </div></>}
-  <div className="wheel-controls"><button {...tooltip.bind(t(pinned?"เลิกปักหมุด":"ปักหมุด"))} aria-label={t(pinned?"เลิกปักหมุด":"ปักหมุด")} aria-pressed={pinned} className={pinned?"active":""} disabled={busy} onClick={()=>void onTogglePin()}><Pin size={16}/></button><button {...tooltip.bind(t("กลับสู่หน้าต่างปกติ"))} aria-label={t("กลับสู่หน้าต่างปกติ")} disabled={busy} onClick={()=>void onChangeBar(null)}><Maximize2 size={16}/></button></div></>}
+  <div className="wheel-controls"><button {...tooltip.bind(t(pinned?"เลิกปักหมุด":"ปักหมุด"))} aria-label={t(pinned?"เลิกปักหมุด":"ปักหมุด")} aria-pressed={pinned} className={pinned?"active":""} disabled={busy} onClick={()=>void onTogglePin()}><Pin size={16}/></button><button {...tooltip.bind(t("กลับสู่หน้าต่างปกติ"))} aria-label={t("กลับสู่หน้าต่างปกติ")} disabled={busy} onClick={()=>void onChangeBar(null)}><Maximize2 size={16}/></button><button {...tooltip.bind(t("ปิดโปรแกรม KUtilities"))} aria-label={t("ปิดโปรแกรม KUtilities")} disabled={busy} onClick={onExit}><Power size={16}/></button></div></>}
   <button className="wheel-center" {...tooltip.bind("KUtilities")} aria-label={expanded?t("ปิดวงล้อเครื่องมือ"):t("เปิดวงล้อเครื่องมือ")} aria-expanded={expanded} disabled={busy} onPointerDown={begin} onPointerMove={move} onClick={toggle}><span className="wheel-center-mark"><Box size={25}/></span>{!expanded&&summaryStatus&&<span className={`wheel-status ${summaryStatus.kind}`} aria-hidden="true"/>}</button>
   {(error||background.error)&&<div className="wheel-error" role="alert" title={error||background.error}><span>!</span><button onClick={()=>setError("")} aria-label={t("ปิดข้อความ")}>×</button></div>}
  </main>;

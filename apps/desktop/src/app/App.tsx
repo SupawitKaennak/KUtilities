@@ -171,7 +171,7 @@ export default function App() {
     if(!(target instanceof Element)||target.closest("button, input, select, textarea, a"))return;
     event.preventDefault();void getCurrentWindow().startDragging().catch(e=>setError(t("ลากหน้าต่างไม่สำเร็จ: {0}",String(e))));
   };
-  if (barMode && !active) return <MiniToolbar expanded={wheelExpanded} closing={wheelClosing} barBusy={barBusy} transitioning={transitioning} pinned={pinned} error={error} setError={setError} onOpenFromBar={openFromBar} onChangeBar={changeBar} onToggleWheel={toggleWheel} onTogglePin={togglePin} onDragBar={dragBar} tooltip={tooltip} background={background}/>;
+  if (barMode && !active) return <MiniToolbar expanded={wheelExpanded} closing={wheelClosing} barBusy={barBusy} transitioning={transitioning} pinned={pinned} error={error} setError={setError} onOpenFromBar={openFromBar} onChangeBar={changeBar} onToggleWheel={toggleWheel} onTogglePin={togglePin} onExit={()=>{tooltip.hide();void navigate(null,true)}} onDragBar={dragBar} tooltip={tooltip} background={background}/>;
   return <main className={`min-h-screen bg-[#0b0b0b] text-[#f4f4f4] ${barMode?"mini-popup":""}`}>
     <HomeDashboard transitioning={transitioning} barBusy={barBusy} onOpen={open} onChangeBar={changeBar} background={background}/>
     {activeStop}

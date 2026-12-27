@@ -8,6 +8,7 @@ const FileRecovery=lazy(()=>import("../features/storage/StorageTools").then(m=>(
 const DiskAnalyzer=lazy(()=>import("../features/storage/DiskAnalyzer"));
 const UniversalConverter=lazy(()=>import("../features/converter/UniversalConverter"));
 const SystemMonitor=lazy(()=>import("../features/system-monitor/SystemMonitor"));
+const RamCleanup=lazy(()=>import("../features/memory-cleanup/RamCleanup"));
 const ProcessManager=lazy(()=>import("../features/process/ProcessManager"));
 const ZoneEditor=lazy(()=>import("../features/window-manager/ZoneEditor"));
 const LauncherPanel=lazy(()=>import("../features/launcher/LauncherPanel"));
@@ -24,6 +25,7 @@ type PanelProps=Omit<Props,"id">;
 /** Adapters isolate feature-specific props from the desktop shell. */
 const panels:Partial<Record<ToolId,ComponentType<PanelProps>>>= {
  monitor:({onClose})=><SystemMonitor onClose={onClose}/>,
+ ram:()=> <RamCleanup/>,
  process:()=> <ProcessManager/>,
  media:({onClose})=><UniversalConverter onClose={onClose}/>,
  clean:({drive,onClose})=><DiskCleanup drive={drive} onClose={onClose}/>,

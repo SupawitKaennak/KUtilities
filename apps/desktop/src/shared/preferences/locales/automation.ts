@@ -1,4 +1,13 @@
 export const translations: Record<string, string> = {
+  "ชื่อ Pattern": "Pattern name",
+  "ตั้งชื่อ Pattern": "Name this pattern",
+  "ไอคอน": "Icon",
+  "เปลี่ยนรูป": "Change image",
+  "เลือกรูป": "Choose image",
+  "ลบรูป": "Remove image",
+  "เลือกรูป PNG, JPEG หรือ WebP ขนาดไม่เกิน 5 MB": "Choose a PNG, JPEG or WebP image up to 5 MB.",
+  "ไม่สามารถอ่านรูปภาพได้": "Could not read the image.",
+  "พื้นที่เก็บไอคอนเต็ม กรุณาลบไอคอนบางชุด": "Icon storage is full. Remove some pattern icons.",
   "ตั้งปุ่มเล่นและหยุด Keyboard ให้พร้อมก่อนใช้ปุ่มลัด Pattern": "Configure Keyboard play and stop shortcuts before using pattern shortcuts",
   "คลิกปุ่มซ้ำเพื่อเพิ่มการกดซ้ำ · กด × เพื่อลบทีละปุ่ม": "Click a key again to repeat it · click × to remove one entry",
   "ตั้งแล้วใช้งานได้ทันที": "Available automatically after setting",
