@@ -36,7 +36,7 @@ cd ../..
 
 แพ็กเกจที่ตรวจสอบแล้วอยู่ใน `target/release` ของรากโปรเจกต์ สคริปต์ใช้ Visual C++ Build Tools พร้อม x64 redistributable และรวมรายการ checksum ภายใน ZIP โดยไม่รวมโมเดล AI หรือข้อมูลส่วนตัว ดู [สถาปัตยกรรม](docs/architecture.md) และรัน `cargo test --workspace --locked` เพื่อทดสอบ Rust
 
-GitHub Actions จะทดสอบและ build บน Windows เมื่อ push, เปิด pull request หรือสั่งด้วยตนเอง ดาวน์โหลด `KUtilities-Windows-x64` จากหน้า Actions ของ workflow run แล้วแตก ZIP ครั้งเดียวเพื่อเปิดโปรแกรม Workflow ไม่เผยแพร่ GitHub Release โดยอัตโนมัติ
+GitHub Actions จะทดสอบและ build บน Windows เมื่อ push, เปิด pull request หรือสั่งด้วยตนเอง โดยอ่านเวอร์ชันจาก `[workspace.package]` ใน `Cargo.toml` แล้วซิงก์เวอร์ชันสำหรับ build อัตโนมัติ ดาวน์โหลด `KUtilities-v<version>-Windows-x64` จากหน้า Actions ของ workflow run แล้วแตก ZIP ครั้งเดียวเพื่อเปิดโปรแกรม Workflow ไม่เผยแพร่ GitHub Release โดยอัตโนมัติ หากต้องการซิงก์ไฟล์เวอร์ชันในเครื่องด้วย ให้รัน `node scripts/sync-version.mjs` จากรากโปรเจกต์
 
 ## เครดิตและไลเซนส์
 
