@@ -2173,7 +2173,7 @@ dependencies = [
 
 [[package]]
 name = "kutilities-ai-assistant"
-version = "0.1.0-alpha"
+version = "0.1.1-alpha"
 dependencies = [
  "kutilities-core",
  "serde",
@@ -2182,7 +2182,7 @@ dependencies = [
 
 [[package]]
 name = "kutilities-automation"
-version = "0.1.0-alpha"
+version = "0.1.1-alpha"
 dependencies = [
  "serde",
  "serde_json",
@@ -2191,7 +2191,7 @@ dependencies = [
 
 [[package]]
 name = "kutilities-clipboard"
-version = "0.1.0-alpha"
+version = "0.1.1-alpha"
 dependencies = [
  "arboard",
  "image",
@@ -2201,11 +2201,11 @@ dependencies = [
 
 [[package]]
 name = "kutilities-core"
-version = "0.1.0-alpha"
+version = "0.1.1-alpha"
 
 [[package]]
 name = "kutilities-desktop"
-version = "0.1.0-alpha"
+version = "0.1.1-alpha"
 dependencies = [
  "base64 0.23.1",
  "image",
@@ -2233,21 +2233,21 @@ dependencies = [
 
 [[package]]
 name = "kutilities-file-tools"
-version = "0.1.0-alpha"
+version = "0.1.1-alpha"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "kutilities-launcher"
-version = "0.1.0-alpha"
+version = "0.1.1-alpha"
 dependencies = [
  "kutilities-platform-windows",
 ]
 
 [[package]]
 name = "kutilities-media-converter"
-version = "0.1.0-alpha"
+version = "0.1.1-alpha"
 dependencies = [
  "kutilities-core",
  "rayon",
@@ -2256,7 +2256,7 @@ dependencies = [
 
 [[package]]
 name = "kutilities-network-tools"
-version = "0.1.0-alpha"
+version = "0.1.1-alpha"
 dependencies = [
  "kutilities-core",
  "serde",
@@ -2264,7 +2264,7 @@ dependencies = [
 
 [[package]]
 name = "kutilities-ocr"
-version = "0.1.0-alpha"
+version = "0.1.1-alpha"
 dependencies = [
  "image",
  "kutilities-core",
@@ -2274,15 +2274,15 @@ dependencies = [
 
 [[package]]
 name = "kutilities-platform-windows"
-version = "0.1.0-alpha"
+version = "0.1.1-alpha"
 
 [[package]]
 name = "kutilities-screen-capture"
-version = "0.1.0-alpha"
+version = "0.1.1-alpha"
 
 [[package]]
 name = "kutilities-system-monitor"
-version = "0.1.0-alpha"
+version = "0.1.1-alpha"
 dependencies = [
  "serde",
  "sysinfo",
@@ -2292,7 +2292,7 @@ dependencies = [
 
 [[package]]
 name = "kutilities-window-manager"
-version = "0.1.0-alpha"
+version = "0.1.1-alpha"
 dependencies = [
  "serde",
  "windows-sys 0.61.2",

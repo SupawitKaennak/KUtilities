@@ -9,6 +9,7 @@ mod window_mode;
 mod toolbar_submenu;
 mod toolbar_tooltip;
 mod startup;
+mod tray;
 mod storage;
 mod clipboard_watch;
 
@@ -28,7 +29,8 @@ fn main() {
     }
     tauri::Builder::default()
         .manage(startup::StartupState::default())
-        .setup(|app| { startup::start_watchdog(app.handle().clone()); Ok(()) })
+        .setup(|app| { tray::setup(app)?; startup::start_watchdog(app.handle().clone()); Ok(()) })
+        .on_window_event(tray::on_window_event)
         .manage(window_mode::WindowMode::default())
         .manage(std::sync::Arc::new(toolbar_tooltip::TooltipManager::default()))
         .manage(clipboard_watch::ClipboardWatcher::default())

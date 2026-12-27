@@ -103,12 +103,12 @@ export default function OcrPanel(){
  useEffect(()=>{if(!imageRef.current||!canvasRef.current)return;const output=renderImage(imageRef.current,blocks,view,cleanedRef.current);const canvas=canvasRef.current;canvas.width=output.width;canvas.height=output.height;canvas.getContext("2d")?.drawImage(output,0,0)},[source,blocks,view,cleanVersion]);
  const fromClipboard=()=>task.run(async()=>{const bytes=await call<ArrayBuffer>("ocr_clipboard_png");await process(new Blob([bytes],{type:"image/png"}))});
  const screen=()=>task.run(async()=>{
-  const seq=await call<number>("ocr_clipboard_sequence"),win=getCurrentWindow();setCapture(true);await win.minimize();
+  const seq=await call<number>("ocr_clipboard_sequence"),win=getCurrentWindow();setCapture(true);await win.hide();
   try {await call("launch_tool",{tool:"screen-capture"});let changed=false;
    for(let i=0;i<600;i++){await sleep(100);const [next,cancelled]=await call<[number,boolean]>("ocr_capture_status");if(cancelled)throw new Error(t("ยกเลิกการจับภาพแล้ว"));if(next!==seq){changed=true;break}}
    if(!changed)throw new Error(t("ไม่ได้จับภาพภายในเวลาที่กำหนด"));
-   const bytes=await call<ArrayBuffer>("ocr_clipboard_png");await win.unminimize();await win.setFocus();setCapture(false);await process(new Blob([bytes],{type:"image/png"}));
-  }finally{setCapture(false);await win.unminimize();await win.setFocus()}
+   const bytes=await call<ArrayBuffer>("ocr_clipboard_png");await win.show();await win.setFocus();setCapture(false);await process(new Blob([bytes],{type:"image/png"}));
+  }finally{setCapture(false);await win.show();await win.setFocus()}
  });
  const update=(i:number,patch:Partial<TextBlock>)=>{
   const next=blocks.map((b,n)=>n===i?{...b,...patch}:b);
