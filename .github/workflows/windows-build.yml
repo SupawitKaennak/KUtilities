@@ -34,6 +34,9 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           cache-targets: false
+      - name: Sync version from Cargo workspace
+        id: version
+        run: node scripts/sync-version.mjs
       - name: Install frontend dependencies
         working-directory: apps/desktop
         run: npm ci
@@ -58,7 +61,7 @@ jobs:
       - name: Upload portable package
         uses: actions/upload-artifact@v6
         with:
-          name: KUtilities-Windows-x64
+          name: KUtilities-v${{ steps.version.outputs.version }}-Windows-x64
           path: ${{ runner.temp }}/kutilities-dist/
           if-no-files-found: error
           retention-days: 30
