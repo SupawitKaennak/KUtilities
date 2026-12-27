@@ -1,5 +1,5 @@
 fn target(provider:&str)->Result<String,String>{
- if !["openai","gemini","openrouter"].contains(&provider){return Err("Unknown AI provider".into())}
+ if !["openai","gemini","openrouter","ocr_openai","ocr_gemini","ocr_openrouter","ocr_groq","ocr_custom"].contains(&provider){return Err("Unknown AI provider".into())}
  Ok(format!("KUtilities/AI/{provider}"))
 }
 

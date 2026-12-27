@@ -53,6 +53,8 @@ mod windows_impl {
     }
     impl Drop for EngineQuery {fn drop(&mut self){unsafe{PdhCloseQuery(self.query);}}}
     unsafe fn read_shared(counter:PDH_HCOUNTER,luid:&str)->Option<u64> {
+        // SAFETY: The caller provides a live PDH counter; returned pointers belong to the initialized buffer.
+        unsafe {
         let mut bytes=0;let mut count=0;
         if PdhGetFormattedCounterArrayW(counter,PDH_FMT_DOUBLE,&mut bytes,&mut count,ptr::null_mut())!=MORE_DATA || bytes==0 || bytes>16*1024*1024 {return None}
         let mut buffer=vec![0usize;(bytes as usize+std::mem::size_of::<usize>()-1)/std::mem::size_of::<usize>()];
@@ -67,6 +69,7 @@ mod windows_impl {
             if name.contains(luid)&&v.is_finite()&&v>=0.0 {total+=v;found=true;}
         }
         if found {Some(total as u64)} else {None}
+        }
     }
     pub fn shared_memory_total()->Option<u64> {
         unsafe {

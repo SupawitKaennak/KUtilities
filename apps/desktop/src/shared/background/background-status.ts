@@ -3,7 +3,7 @@ export type { ToolId } from "../contracts/tool-definitions.ts";
 export type BackgroundState = { activities:string[]; clicker:unknown|null; macro_keys:unknown|null; patterns:boolean; keyboard?:boolean; launcher:boolean };
 export const emptyBackground:BackgroundState={activities:[],clicker:null,macro_keys:null,patterns:false,launcher:false};
 export type ToolActivity={kind:"running"|"recording"|"playing"|"clicking"|"shortcut"; details:string[]};
-const activityTools:Record<string,ToolId>=Object.fromEntries(toolDefinitions.flatMap(tool=>tool.activities.map(activity=>[activity,tool.id])));
+const activityTools:Record<string,ToolId>=Object.fromEntries(toolDefinitions.flatMap(tool=>tool.activities.map(activity=>[activity,tool.parent??tool.id])));
 export function toolActivity(state:BackgroundState, tool:ToolId):ToolActivity|null {
   const running=state.activities.filter(name=>activityTools[name]===tool);
   const shortcuts:string[]=[];

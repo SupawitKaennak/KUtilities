@@ -4,3 +4,5 @@
 
 .windows-refresh-controls{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin:10px 19px 0;color:#969696;font-size:11px}.windows-refresh-controls label{display:flex;align-items:center;gap:7px}.windows-refresh-controls input{accent-color:#b2b2b2}.windows-cleanup-results{margin-top:13px;padding:12px 15px;border:1px solid #555555;border-radius:9px;background:#252525;color:#d4d4d4;font-size:11px;line-height:1.6;overflow-wrap:anywhere}.windows-cleanup-results div{color:#c2c2c2;margin-top:4px}html[data-theme="light"] .windows-cleanup-results{background:#f4f4f4;border-color:#d9d9d9;color:#595959}html[data-theme="light"] .windows-cleanup-results div{color:#5c5c5c}
 
+.storage-pagination{display:flex;align-items:center;justify-content:center;gap:12px;padding:10px 15px;font-size:12px}.storage-pagination .secondary{padding:7px 12px}.storage-pagination span{opacity:.7}
+.temp-folders{margin-bottom:16px}.temp-folder-count{font-size:12px;opacity:.7}.temp-folder-row button{flex-shrink:0;white-space:nowrap}.temp-folder-row .storage-row-main{min-width:0}

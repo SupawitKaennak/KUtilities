@@ -1,22 +1,41 @@
-import type { CSSProperties, MouseEventHandler, ReactNode } from "react";
-import { Box, PanelTop, PanelLeft, Maximize2, Pin } from "lucide-react";
+import { useEffect, useRef, useState, type CSSProperties, type MouseEventHandler, type PointerEvent } from "react";
+import { Box, Maximize2, Pin, Power } from "lucide-react";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { isTauri } from "@tauri-apps/api/core";
 import { t } from "../../shared/preferences/preference-store";
 import { activityLabel, toolActivity, type ToolId } from "../../shared/background/background-status";
+import { findTool } from "../../shared/contracts/tool-definitions";
 import { useBackground } from "../../shared/background/background-context";
 import { useToolbarTooltip } from "../window/toolbar-tooltip";
 import { tools } from "../tool-catalog";
-type Props={barMode:"vertical"|"horizontal";barBusy:boolean;transitioning:boolean;pinned:boolean;error:string;setError:(value:string)=>void;onOpenFromBar:(id:ToolId)=>Promise<void>;onChangeBar:(mode:"vertical"|"horizontal"|null)=>Promise<void>;onTogglePin:()=>Promise<void>;onDragBar:MouseEventHandler<HTMLElement>;tooltip:ReturnType<typeof useToolbarTooltip>;background:ReturnType<typeof useBackground>};
-export function MiniToolbar({barMode,barBusy,transitioning,pinned,error,setError,onOpenFromBar,onChangeBar,onTogglePin,onDragBar,tooltip,background}:Props){
-return <main className={`mini-bar mini-bar-${barMode}`} style={{"--mini-rows":tools.length+(background.error?4:3)+1} as CSSProperties} aria-label={t("แถบเครื่องมือขนาดเล็ก")} onMouseDown={onDragBar}>
-    <div className="mini-brand" {...tooltip.bind("KUtilities")}><Box size={18}/><span>K</span></div>
-    <div className="mini-tools" role="toolbar" aria-label={t("เครื่องมือทั้งหมด")} aria-orientation={barMode}>
-      {tools.map(tool=>{const status=toolActivity(background.state,tool.id);const failure=background.stopErrors[tool.id];const stopping=background.stopping.has(tool.id);const detail=status?`${t(activityLabel(status.kind))}: ${status.details.join(", ")}`:"";const label=detail?`${tool.name} · ${detail}`:tool.name;return <div className={`mini-tool-entry ${status||failure||stopping?"has-stop":""}`} key={tool.id}><button {...tooltip.bind(tool.name)} disabled={barBusy||transitioning||stopping} onClick={()=>void onOpenFromBar(tool.id)} aria-label={label}><tool.icon size={19}/>{status&&<span className={`mini-tool-status ${status.kind}`} aria-hidden="true"/>}</button>{(status||failure||stopping)&&<button {...tooltip.bind(failure||t("หยุด {0}",tool.name))} className="mini-tool-stop" disabled={stopping} onClick={()=>void background.stop(tool.id)} aria-label={t("หยุด {0}",tool.name)}><span className="mini-stop-icon"/></button>}{failure&&<span className="sr-only" role="alert">{failure}</span>}</div>})}
-    </div>
-    <div className="mini-controls">
-      {background.error&&<span className="mini-status-error" title={background.error} role="alert" aria-label={`${t("ตรวจสถานะไม่สำเร็จ")}: ${background.error}`}>!</span>}
-      <button {...tooltip.bind(t(barMode==="vertical"?"เปลี่ยนเป็นแนวนอน":"เปลี่ยนเป็นแนวตั้ง"))} disabled={barBusy||transitioning} onClick={()=>void onChangeBar(barMode==="vertical"?"horizontal":"vertical")} aria-label={t(barMode==="vertical"?"เปลี่ยนเป็นแนวนอน":"เปลี่ยนเป็นแนวตั้ง")}>{barMode==="vertical"?<PanelTop size={17}/>:<PanelLeft size={17}/>}</button>
-      <button {...tooltip.bind(t("แสดงทับหน้าต่างอื่น"))} disabled={barBusy||transitioning} className={pinned?"active":""} aria-pressed={pinned} onClick={()=>void onTogglePin()} aria-label={t("แสดงทับหน้าต่างอื่น")}><Pin size={16}/></button>
-      <button {...tooltip.bind(t("กลับสู่หน้าต่างปกติ"))} disabled={barBusy||transitioning} onClick={()=>void onChangeBar(null)} aria-label={t("กลับสู่หน้าต่างปกติ")}><Maximize2 size={16}/></button>
-    </div>{error&&<div className="mini-error" role="alert" title={error}><span>{error}</span><button onClick={()=>setError("")} aria-label={t("ปิดข้อความ")}>×</button></div>}
-  </main>;
+import { isToolbarGroup, toolbarGroups, type ToolbarGroup, type ToolbarSection } from "../toolbar-groups";
+import { wheelPoint, childAngle } from "./wheel-layout";
+import "./wheel.css";
+
+type Props={expanded:boolean;closing:boolean;barBusy:boolean;transitioning:boolean;pinned:boolean;error:string;setError:(value:string)=>void;onOpenFromBar:(id:ToolId,section?:ToolbarSection)=>Promise<void>;onChangeBar:(mode:"vertical"|"horizontal"|null)=>Promise<void>;onToggleWheel:()=>Promise<void>;onTogglePin:()=>Promise<void>;onExit:()=>void;onDragBar:MouseEventHandler<HTMLElement>;tooltip:ReturnType<typeof useToolbarTooltip>;background:ReturnType<typeof useBackground>};
+export function MiniToolbar({expanded,closing,barBusy,transitioning,pinned,error,setError,onOpenFromBar,onChangeBar,onToggleWheel,onTogglePin,onExit,onDragBar,tooltip,background}:Props){
+ const [group,setGroup]=useState<ToolbarGroup|null>(null);
+ useEffect(()=>{if(!expanded)setGroup(null)},[expanded]);
+ const pointer=useRef<{x:number;y:number;dragged:boolean}|null>(null);
+ const busy=barBusy||transitioning;
+ const statuses=tools.map(tool=>toolActivity(background.state,tool.id)).filter((status):status is NonNullable<typeof status>=>!!status); const summaryStatus=statuses.find(status=>status.kind==="recording")??statuses.find(status=>status.kind!=="shortcut")??statuses[0];
+ const begin=(e:PointerEvent<HTMLButtonElement>)=>{if(e.button===0)pointer.current={x:e.clientX,y:e.clientY,dragged:false}};
+ const move=(e:PointerEvent<HTMLButtonElement>)=>{const p=pointer.current;if(!p||p.dragged||!e.buttons||Math.hypot(e.clientX-p.x,e.clientY-p.y)<5||!isTauri())return;p.dragged=true;void getCurrentWindow().startDragging().catch(err=>setError(t("ลากหน้าต่างไม่สำเร็จ: {0}",String(err))))};
+ const toggle=()=>{if(pointer.current?.dragged){pointer.current=null;return}pointer.current=null;void onToggleWheel()};
+ const position=(angle:number,radius:number):CSSProperties=>{const point=wheelPoint(angle,radius);return {"--wheel-x":`${point.x}vmin`,"--wheel-y":`${point.y}vmin`} as CSSProperties};
+ const groupIndex=group?tools.findIndex(tool=>tool.id===group):-1;
+ const groupAngle=groupIndex<0?0:groupIndex*360/tools.length-90;
+ return <main className={`wheel-stage ${expanded?"is-expanded":""} ${closing?"is-closing":""}`} onMouseDown={onDragBar} aria-label={t("วงล้อเครื่องมือ")}>
+  {expanded&&<><div className="wheel-guide" aria-hidden="true"/><div className="wheel-tools" role="toolbar" aria-label={t("เครื่องมือทั้งหมด")}>
+   {tools.map((tool,index)=>{const status=toolActivity(background.state,tool.id);const stopping=background.stopping.has(tool.id);const failure=background.stopErrors[tool.id];const detail=failure||(status?`${t(activityLabel(status.kind))}: ${status.details.join(", ")}`:"");const label=detail?`${tool.name} · ${detail}`:tool.name;return <div key={tool.id} className={`wheel-item ${group===tool.id?"is-selected":""}`} style={{...position(index*360/tools.length-90,27.5),animationDelay:`${index*12}ms`}}>
+    <button className="wheel-node" {...tooltip.bind(label)} disabled={busy||stopping} aria-label={label} aria-haspopup={isToolbarGroup(tool.id)?"menu":undefined} aria-expanded={isToolbarGroup(tool.id)?group===tool.id:undefined} onClick={()=>{if(isToolbarGroup(tool.id)){setGroup(group===tool.id?null:tool.id)}else void onOpenFromBar(tool.id)}}><tool.icon size={20}/>{status&&<span className={`wheel-status ${status.kind}`} aria-hidden="true"/>}{isToolbarGroup(tool.id)&&<span className="wheel-more" aria-hidden="true">·</span>}</button>
+    {(!isToolbarGroup(tool.id)||tool.id==="macro")&&(status||failure||stopping)&&<button className="wheel-stop" {...tooltip.bind(failure||t("หยุด {0}",tool.name))} aria-label={t("หยุด {0}",tool.name)} disabled={stopping} onClick={()=>void background.stop(tool.id)}><span/></button>}
+   </div>})}
+  </div>{group&&<><div className="wheel-outer-guide" aria-hidden="true"/><div role="menu" aria-label={tools.find(tool=>tool.id===group)?.name??group}>
+   {toolbarGroups[group].map((item,index)=>{const own=findTool(item.id as ToolId);const active=own?.activities.some(name=>background.state.activities.includes(name))??false;const stopping=background.stopping.has(item.id as ToolId);return <div className="wheel-item wheel-child" key={item.id} style={{...position(childAngle(groupAngle,index,toolbarGroups[group].length),41),animationDelay:`${index*30}ms`}}><button className="wheel-node" role="menuitem" {...tooltip.bind(t(item.label))} aria-label={t(item.label)} disabled={busy||stopping} onClick={()=>void onOpenFromBar(group,item.id)}><item.icon size={20}/>{active&&<span className="wheel-status running" aria-hidden="true"/>}</button>{active&&<button className="wheel-stop" {...tooltip.bind(t("หยุด {0}",item.label))} aria-label={t("หยุด {0}",item.label)} disabled={stopping} onClick={()=>void background.stop(item.id as ToolId)}><span/></button>}</div>})}
+  </div></>}
+  <div className="wheel-controls"><button {...tooltip.bind(t(pinned?"เลิกปักหมุด":"ปักหมุด"))} aria-label={t(pinned?"เลิกปักหมุด":"ปักหมุด")} aria-pressed={pinned} className={pinned?"active":""} disabled={busy} onClick={()=>void onTogglePin()}><Pin size={16}/></button><button {...tooltip.bind(t("กลับสู่หน้าต่างปกติ"))} aria-label={t("กลับสู่หน้าต่างปกติ")} disabled={busy} onClick={()=>void onChangeBar(null)}><Maximize2 size={16}/></button><button {...tooltip.bind(t("ปิดโปรแกรม KUtilities"))} aria-label={t("ปิดโปรแกรม KUtilities")} disabled={busy} onClick={onExit}><Power size={16}/></button></div></>}
+  <button className="wheel-center" {...tooltip.bind("KUtilities")} aria-label={expanded?t("ปิดวงล้อเครื่องมือ"):t("เปิดวงล้อเครื่องมือ")} aria-expanded={expanded} disabled={busy} onPointerDown={begin} onPointerMove={move} onClick={toggle}><span className="wheel-center-mark"><Box size={25}/></span>{!expanded&&summaryStatus&&<span className={`wheel-status ${summaryStatus.kind}`} aria-hidden="true"/>}</button>
+  {(error||background.error)&&<div className="wheel-error" role="alert" title={error||background.error}><span>!</span><button onClick={()=>setError("")} aria-label={t("ปิดข้อความ")}>×</button></div>}
+ </main>;
 }

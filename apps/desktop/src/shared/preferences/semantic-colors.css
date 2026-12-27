@@ -53,3 +53,5 @@ html[data-theme="light"] .perf-live i{background:#27874a;box-shadow:0 0 6px #278
 
 :root{--status-available:#71c795;--status-missing:#e6a563}
 html[data-theme="light"]{--status-available:#257343;--status-missing:#725629}
+
+:root{--status-danger:#f39797}html[data-theme="light"]{--status-danger:#a52d3d}

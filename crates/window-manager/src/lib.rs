@@ -87,6 +87,8 @@ mod platform {
         },
     };
     unsafe extern "system" fn callback(hwnd: HWND, data: LPARAM) -> i32 {
+        // SAFETY: EnumWindows supplies hwnd and list() passes a live Vec pointer as data.
+        unsafe {
         if IsWindowVisible(hwnd) == 0 || IsIconic(hwnd) != 0 {
             return 1;
         }
@@ -116,6 +118,7 @@ mod platform {
             height: rect.bottom - rect.top,
         });
         1
+        }
     }
     pub fn list() -> Vec<Window> {
         let mut out = Vec::new();
@@ -130,6 +133,8 @@ mod platform {
         _rect: *mut RECT,
         data: LPARAM,
     ) -> i32 {
+        // SAFETY: EnumDisplayMonitors supplies the handle and monitors() passes a live Vec.
+        unsafe {
         let mut info = MONITORINFOEXW::default();
         info.monitorInfo.cbSize = std::mem::size_of::<MONITORINFOEXW>() as u32;
         if GetMonitorInfoW(handle, &mut info as *mut MONITORINFOEXW as *mut MONITORINFO) == 0 {
@@ -155,6 +160,7 @@ mod platform {
             work_height: work.bottom - work.top,
         });
         1
+        }
     }
     pub fn monitors() -> Vec<Monitor> {
         let mut out: Vec<Monitor> = Vec::new();

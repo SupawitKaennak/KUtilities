@@ -65,30 +65,45 @@ pub fn configure_keyboard_hotkeys(settings:KeyboardSettings,state:tauri::State<'
 }
 
 #[derive(Clone,Serialize,Deserialize)]
-pub struct SavedPattern{#[serde(flatten)] pattern:KeyPattern,shortcut:Option<Shortcut>}
+pub struct SavedPattern{#[serde(flatten)] pattern:KeyPattern,shortcut:Option<Shortcut>,#[serde(default)] name:String,#[serde(default)] icon:Option<String>}
 #[derive(Serialize,Deserialize)]
 struct KeyboardFile{version:u8,patterns:Vec<SavedPattern>}
 fn validate_file(file:&KeyboardFile)->Result<(),String>{
  if file.version!=1||file.patterns.is_empty()||file.patterns.len()>100{return Err("ไฟล์ Keyboard Pattern ไม่ถูกต้อง".into())}
  let patterns:Vec<_>=file.patterns.iter().map(|v|v.pattern.clone()).collect();Automation::validate_key_patterns(&patterns)?;
- if file.patterns.iter().any(|v|v.shortcut.is_some_and(|s|!s.valid())){return Err("ปุ่มลัดในไฟล์ไม่ถูกต้อง".into())}Ok(())
+ if file.patterns.iter().any(|v|v.shortcut.is_some_and(|s|!s.valid())){return Err("ปุ่มลัดในไฟล์ไม่ถูกต้อง".into())}
+ if file.patterns.iter().filter_map(|p|p.icon.as_ref()).map(String::len).sum::<usize>()>1_500_000{return Err("พื้นที่เก็บไอคอนเต็ม กรุณาลบไอคอนบางชุด".into())}
+ for item in &file.patterns {if item.name.chars().count()>80{return Err("ชื่อ Pattern ยาวเกิน 80 ตัวอักษร".into())}if let Some(icon)=&item.icon{validate_icon(icon)?}}
+ Ok(())
+}
+fn validate_icon(icon:&str)->Result<(),String>{
+ use base64::Engine;
+ let invalid=||"รูปไอคอน Pattern ไม่ถูกต้องหรือใหญ่เกินไป".to_string();
+ if icon.len()>32768{return Err(invalid())}
+ let encoded=icon.strip_prefix("data:image/png;base64,").ok_or_else(invalid)?;
+ let bytes=base64::engine::general_purpose::STANDARD.decode(encoded).map_err(|_|invalid())?;
+ let dimensions=image::ImageReader::with_format(std::io::Cursor::new(&bytes),image::ImageFormat::Png).into_dimensions().map_err(|_|invalid())?;
+ if dimensions.0==0||dimensions.1==0||dimensions.0>64||dimensions.1>64{return Err(invalid())}
+ image::load_from_memory_with_format(&bytes,image::ImageFormat::Png).map_err(|_|invalid())?;
+ Ok(())
 }
 #[tauri::command]
 pub fn save_keyboard_patterns(path:String,patterns:Vec<SavedPattern>)->Result<(),String>{
  use std::io::Write;let file=KeyboardFile{version:1,patterns};validate_file(&file)?;let path=std::path::Path::new(&path);if !path.extension().is_some_and(|v|v.eq_ignore_ascii_case("json")){return Err("Use a .json filename".into())}
- let data=serde_json::to_vec(&file).map_err(|e|e.to_string())?;let mut out=std::fs::OpenOptions::new().write(true).create_new(true).open(path).map_err(|e|e.to_string())?;out.write_all(&data).map_err(|e|e.to_string())
+ let data=serde_json::to_vec(&file).map_err(|e|e.to_string())?;if data.len()>4*1024*1024{return Err("File is too large".into())}let mut out=std::fs::OpenOptions::new().write(true).create_new(true).open(path).map_err(|e|e.to_string())?;out.write_all(&data).map_err(|e|e.to_string())
 }
 #[tauri::command]
 pub fn load_keyboard_patterns(path:String)->Result<Vec<SavedPattern>,String>{
  let path=std::path::Path::new(&path);if !path.extension().is_some_and(|v|v.eq_ignore_ascii_case("json")){return Err("Select a .json file".into())}if path.metadata().map_err(|e|e.to_string())?.len()>4*1024*1024{return Err("File is too large".into())}
  let bytes=std::fs::read(path).map_err(|e|e.to_string())?;if let Ok(file)=serde_json::from_slice::<KeyboardFile>(&bytes){validate_file(&file)?;return Ok(file.patterns)}
- let patterns=Automation::patterns_from_legacy_json(&bytes)?;Ok(patterns.into_iter().map(|pattern|SavedPattern{pattern,shortcut:None}).collect())
+ let patterns=Automation::patterns_from_legacy_json(&bytes)?;Ok(patterns.into_iter().map(|pattern|SavedPattern{pattern,shortcut:None,name:String::new(),icon:None}).collect())
 }
 #[cfg(test)]
 mod tests{
  use super::*;
+ fn png_icon(width:u32,height:u32)->String{use base64::Engine;let mut png=std::io::Cursor::new(Vec::new());image::DynamicImage::new_rgba8(width,height).write_to(&mut png,image::ImageFormat::Png).unwrap();format!("data:image/png;base64,{}",base64::engine::general_purpose::STANDARD.encode(png.into_inner()))}
  #[test]fn keyboard_file_preserves_repeated_keys_and_validates_shortcuts(){
-  let file=KeyboardFile{version:1,patterns:vec![SavedPattern{pattern:KeyPattern{keys:vec![162,65,65],delay_ms:10,hold_ms:20, ..Default::default()},shortcut:Some(Shortcut{key:112,modifiers:0})}]};
+  let file=KeyboardFile{version:1,patterns:vec![SavedPattern{pattern:KeyPattern{keys:vec![162,65,65],delay_ms:10,hold_ms:20, ..Default::default()},shortcut:Some(Shortcut{key:112,modifiers:0}),name:String::new(),icon:None}]};
   validate_file(&file).unwrap();let bytes=serde_json::to_vec(&file).unwrap();let decoded:KeyboardFile=serde_json::from_slice(&bytes).unwrap();validate_file(&decoded).unwrap();assert_eq!(decoded.patterns[0].pattern.keys,vec![162,65,65]);
   let invalid=KeyboardFile{version:9,patterns:decoded.patterns};assert!(validate_file(&invalid).is_err());
  }
@@ -96,8 +111,16 @@ mod tests{
  #[test]fn keyboard_json_file_roundtrip_does_not_overwrite_existing_files(){
   let path=std::env::temp_dir().join(format!("kutilities-keyboard-{}-{}.json",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
   struct Cleanup(std::path::PathBuf);impl Drop for Cleanup{fn drop(&mut self){let _=std::fs::remove_file(&self.0);}}let _cleanup=Cleanup(path.clone());let name=path.to_str().unwrap().to_string();
-  let items=vec![SavedPattern{pattern:KeyPattern{keys:vec![65,66],delay_ms:30,hold_ms:10,hold_first:true,steps:vec![kutilities_automation::KeyStep{delay_ms:2,hold_ms:3},kutilities_automation::KeyStep{delay_ms:4,hold_ms:5}]},shortcut:Some(Shortcut{key:112,modifiers:0})}];
-  save_keyboard_patterns(name.clone(),items.clone()).unwrap();assert!(save_keyboard_patterns(name.clone(),items).is_err());let restored=load_keyboard_patterns(name).unwrap();assert_eq!(restored[0].pattern.keys,vec![65,66]);assert!(restored[0].pattern.hold_first);assert_eq!(restored[0].pattern.steps[1].hold_ms,5);assert_eq!(restored[0].shortcut.unwrap().key,112);
+  let icon=png_icon(2,2);let items=vec![SavedPattern{pattern:KeyPattern{keys:vec![65,66],delay_ms:30,hold_ms:10,hold_first:true,steps:vec![kutilities_automation::KeyStep{delay_ms:2,hold_ms:3},kutilities_automation::KeyStep{delay_ms:4,hold_ms:5}]},shortcut:Some(Shortcut{key:112,modifiers:0}),name:"ทดสอบ".into(),icon:Some(icon.clone())}];
+  save_keyboard_patterns(name.clone(),items.clone()).unwrap();assert!(save_keyboard_patterns(name.clone(),items).is_err());let restored=load_keyboard_patterns(name).unwrap();assert_eq!(restored[0].pattern.keys,vec![65,66]);assert!(restored[0].pattern.hold_first);assert_eq!(restored[0].pattern.steps[1].hold_ms,5);assert_eq!(restored[0].shortcut.unwrap().key,112);assert_eq!(restored[0].name,"ทดสอบ");assert_eq!(restored[0].icon.as_deref(),Some(icon.as_str()));
+ }
+ #[test]fn pattern_metadata_roundtrips_and_old_files_remain_compatible(){
+  let icon=png_icon(2,2);
+  let file=KeyboardFile{version:1,patterns:vec![SavedPattern{pattern:KeyPattern{keys:vec![65],delay_ms:0,hold_ms:100,..Default::default()},shortcut:None,name:"My pattern".into(),icon:Some(icon.clone())}]};
+  validate_file(&file).unwrap();let restored:KeyboardFile=serde_json::from_slice(&serde_json::to_vec(&file).unwrap()).unwrap();assert_eq!(restored.patterns[0].name,"My pattern");assert_eq!(restored.patterns[0].icon.as_deref(),Some(icon.as_str()));
+  let old=r#"{"version":1,"patterns":[{"keys":[65],"delayMs":0,"holdMs":100,"shortcut":null}]}"#;
+  let restored:KeyboardFile=serde_json::from_str(old).unwrap();validate_file(&restored).unwrap();assert_eq!(restored.patterns[0].name,"");assert!(restored.patterns[0].icon.is_none());
+  assert!(validate_icon("data:image/svg+xml;base64,PHN2Zz4=").is_err());assert!(validate_icon("data:image/png;base64,AAAA").is_err());assert!(validate_icon(&format!("data:image/png;base64,{}","A".repeat(32768))).is_err());assert!(validate_icon(&png_icon(65,65)).is_err());
  }
  #[cfg(windows)]
  #[test]fn keyboard_listener_starts_and_stops_without_sending_input(){

@@ -2,6 +2,7 @@ pub mod automation;
 pub mod windows;
 pub mod ocr;
 pub mod network;
+pub mod firewall;
 pub mod ai;
 pub mod files;
 pub mod dialogs;
@@ -17,3 +18,5 @@ pub(crate) mod cloud_ai;
 pub(crate) mod model_catalog;
 
 pub(crate) mod credentials;
+
+pub mod ocr_translate;

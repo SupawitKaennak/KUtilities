@@ -8,16 +8,21 @@
 
 เลือกเครื่องมือจากหน้าหลักหรือแถบขนาดเล็ก งานที่รองรับทำงานต่อเมื่อปิดหน้าเมนูได้ โดยแสดงสถานะและปุ่มหยุดแยกตามเครื่องมือ ภายในเมนูจะแสดงโปรแกรมที่ต้องใช้และปุ่มดาวน์โหลด/ติดตั้งจากแหล่งทางการ ต้องมี Windows Package Manager (App Installer) สำหรับโปรแกรมส่วนใหญ่ Windows อาจขอสิทธิ์หรือการยืนยันเพิ่มเติม ส่วนไดรเวอร์ NVIDIA ต้องเลือกและติดตั้งผ่าน NVIDIA App ตามรุ่นอุปกรณ์
 
-- **OCR & Translate:** วางภาพด้วย Ctrl+V เลือกภาพหรือจับภาพหน้าจอ เลือกภาษา OCR แล้วแก้คำแปลก่อนบันทึก PaddleOCR ONNX ทำงานในเครื่อง ส่วนข้อความที่แปลจะส่งไป Google Translate ซึ่งอาจจำกัดคำขอหรือเปลี่ยนวิธีให้บริการ
+เมื่อย่อหน้าต่าง โปรแกรมจะอยู่ใน system tray คลิกไอคอนเพื่อเปิดกลับ หรือคลิกขวาเพื่อเปิดและออกจากโปรแกรม
+
+- **OCR & Translate:** วางภาพ เลือกไฟล์หรือจับภาพหน้าจอเพื่ออ่านด้วย PaddleOCR ในเครื่อง แล้วเลือก Google Translate, Ollama, OpenAI, Gemini, Groq, OpenRouter หรือ API ที่เข้ากันได้เพื่อแปล ข้อความจะถูกส่งไปยังบริการที่เลือกและอาจมีค่าใช้จ่าย ส่วน API key เก็บใน Windows Credential Manager; custom API ใช้ HTTPS หรือ HTTP เฉพาะ loopback
 - **SDXL Inpainting:** ติดตั้ง Python และ runtime แล้วดาวน์โหลดโมเดลจากหน้า OCR ก่อนกดลบข้อความ ใช้ NVIDIA CUDA และพื้นที่หลาย GB ภาพใหญ่จะถูกย่อระหว่างประมวลผล ตำแหน่ง สี ขอบ และพื้นหลังเป็นค่าประมาณ ผลการเติมภาพอาจไม่ตรงต้นฉบับ
-- **File Recovery:** กู้ไฟล์ที่ลบถาวรด้วย Windows File Recovery โดยใช้สิทธิ์ผู้ดูแลและเลือกไดรฟ์ปลายทางคนละไดรฟ์ การกู้ไม่รับประกันผล
+- **Disk Management & File Tools:** รวม Disk Analyzer, Disk Cleanup และ File Recovery ไว้ในเมนูเดียว การกู้ไฟล์ที่ลบถาวรใช้ Windows File Recovery พร้อมสิทธิ์ผู้ดูแลและไดรฟ์ปลายทางคนละไดรฟ์ โดยไม่รับประกันผล
+- **Network Tools:** ตรวจ MAC address, DNS, ping หลายปลายทาง, traceroute, TCP และใบรับรอง TLS พร้อมดูสถานะ Firewall จัดการแต่ละโปรไฟล์และกฎโปรแกรมที่สร้างโดย KUtilities การเปลี่ยน Firewall ต้องได้รับสิทธิ์ผู้ดูแล
 - **Universal File Converter:** ใช้ FFmpeg สำหรับภาพ/เสียง/วิดีโอ และ LibreOffice สำหรับเอกสาร
 - **AI Assistant:** เปิดเมนู AI Assistant เลือก Ollama ในเครื่อง หรือ OpenAI, Gemini และ OpenRouter แล้วใส่ API key เพื่อโหลดรายชื่อโมเดลอัตโนมัติ หรือระบุ model ID เอง ข้อความที่พิมพ์และชื่อเมนูจะถูกส่งเมื่อกดส่ง บริการออนไลน์อาจมีค่าใช้จ่าย API key บันทึกใน Windows Credential Manager ของผู้ใช้ ส่วนบทสนทนาเก็บในหน่วยความจำจนปิดโปรแกรม
 - **Clipboard:** ประวัติคลิปบอร์ดเก็บในเครื่องโดยไม่ได้เข้ารหัส
 
 ## พัฒนาและทดสอบ
 
-ต้องมี Rust MSVC, Microsoft C++ Build Tools / Windows SDK, Node.js และ npm
+ต้องมี Rust stable (MSVC; โปรเจกต์ใช้ Rust edition 2024), Microsoft C++ Build Tools / Windows SDK, Node.js และ npm
+
+หากต้องการเปลี่ยนไอคอน ให้วางภาพ PNG สี่เหลี่ยมจัตุรัสขนาด 512 × 512 พิกเซลขึ้นไป (แนะนำ 1024 × 1024) ที่ `apps/desktop/assets/app-icon.png` การ build จะสร้างไฟล์ไอคอน Windows และไอคอน tray จากภาพนี้โดยอัตโนมัติ หรือสั่ง `npm run icons` ใน `apps/desktop` เพื่อสร้างไอคอนอย่างเดียว ไอคอนที่มีอยู่เป็นภาพเริ่มต้นของโปรเจกต์
 
 ```powershell
 cd apps/desktop

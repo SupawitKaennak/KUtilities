@@ -11,6 +11,7 @@ import { translations as locale9 } from "./locales/screen-capture";
 import { translations as locale10 } from "./locales/storage";
 import { translations as locale11 } from "./locales/system-monitor";
 import { translations as locale12 } from "./locales/window-manager";
+import { translations as memoryCleanup } from "./locales/memory-cleanup";
 
 // Keep shared and feature vocabulary in separate files; keys remain available globally.
 export const english: Record<string, string> = {
@@ -27,4 +28,5 @@ export const english: Record<string, string> = {
   ...locale10,
   ...locale11,
   ...locale12,
+  ...memoryCleanup,
 };

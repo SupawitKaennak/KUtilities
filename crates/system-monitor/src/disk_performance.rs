@@ -42,6 +42,8 @@ mod platform {
     }
     impl Drop for Query {fn drop(&mut self){unsafe{PdhCloseQuery(self.query);}}}
     unsafe fn read_counter(counter:PDH_HCOUNTER)->HashMap<String,f64>{
+        // SAFETY: The caller provides a live PDH counter; returned pointers belong to the initialized buffer.
+        unsafe {
         let mut result=HashMap::new();if counter.is_null(){return result}
         let mut bytes=0;let mut count=0;
         if PdhGetFormattedCounterArrayW(counter,PDH_FMT_DOUBLE,&mut bytes,&mut count,ptr::null_mut())!=MORE_DATA||bytes==0||bytes>16*1024*1024{return result}
@@ -55,6 +57,7 @@ mod platform {
             if value.is_finite()&&value>=0.0 {result.insert(String::from_utf16_lossy(std::slice::from_raw_parts(item.szName,len)),value);}
         }
         result
+        }
     }
     fn volumes(name:&str)->Vec<String>{name.split_whitespace().filter(|s|s.len()==2&&s.as_bytes()[0].is_ascii_alphabetic()&&s.ends_with(':')).map(|s|format!("{}\\",s.to_ascii_uppercase())).collect()}
     #[cfg(test)] mod tests {#[test]fn extracts_only_drive_letters(){assert_eq!(super::volumes("0 D: E: F:"),vec!["D:\\","E:\\","F:\\"]);assert!(super::volumes("1").is_empty());}}

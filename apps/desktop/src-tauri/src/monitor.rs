@@ -31,3 +31,15 @@ pub(crate) async fn performance_snapshot() -> Result<kutilities_system_monitor::
 pub(crate) fn process_terminate(pid:u32,creation_time:String)->Result<(),String>{
     kutilities_system_monitor::boost::terminate_process(pid,&creation_time)
 }
+#[tauri::command]
+pub(crate) async fn memory_cleanup_snapshot() -> Result<kutilities_system_monitor::memory_cleanup::MemorySnapshot, String> {
+    tauri::async_runtime::spawn_blocking(kutilities_system_monitor::memory_cleanup::snapshot).await.map_err(|e|e.to_string())?
+}
+#[tauri::command]
+pub(crate) async fn memory_cleanup_processes() -> Result<Vec<kutilities_system_monitor::memory_cleanup::MemoryProcess>,String> {
+    tauri::async_runtime::spawn_blocking(kutilities_system_monitor::memory_cleanup::processes).await.map_err(|e|e.to_string())
+}
+#[tauri::command]
+pub(crate) async fn memory_cleanup_run(action:String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || kutilities_system_monitor::memory_cleanup::clear(&action)).await.map_err(|e|e.to_string())?
+}

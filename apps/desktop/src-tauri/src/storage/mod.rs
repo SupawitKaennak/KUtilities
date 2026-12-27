@@ -15,17 +15,35 @@ pub fn cleanup_scan(state: tauri::State<'_, Cleanup>) -> Result<(), String> {
 }
 #[tauri::command]
 pub fn cleanup_status(
+    offset:Option<usize>,
     state: tauri::State<'_, Cleanup>,
 ) -> Result<kutilities_file_tools::temp_clean::Snapshot, String> {
-    state.snapshot()
+    state.snapshot_page(offset.unwrap_or(0))
 }
 #[tauri::command]
-pub fn cleanup_delete(ids: Vec<usize>, state: tauri::State<'_, Cleanup>) -> Result<(), String> {
-    state.delete(ids)
+pub fn cleanup_delete(ids: Vec<usize>, all:Option<bool>, generation:u64, state: tauri::State<'_, Cleanup>) -> Result<(), String> {
+    state.delete(ids,all.unwrap_or(false),Some(generation))
+}
+#[tauri::command]
+pub fn cleanup_delete_folder(id:usize,generation:u64,state:tauri::State<'_,Cleanup>)->Result<(),String>{
+    state.delete_folder(id,generation)
 }
 #[tauri::command]
 pub fn cleanup_cancel(state: tauri::State<'_, Cleanup>) -> Result<(), String> {
     state.cancel()
+}
+
+#[cfg(test)]
+mod cleanup_entry_tests {
+    use kutilities_file_tools::temp_clean::{CleanupEntry,FolderItem,Item};
+    #[test]
+    fn mixed_rows_serialize_with_distinct_kinds_and_fields(){
+        let folder=CleanupEntry::Folder{item:FolderItem{id:2,path:"folder".into(),files:3,size:10,status:"ready".into(),error:None}};
+        let file=CleanupEntry::File{item:Item{id:2,path:"file".into(),size:4,modified_ms:5,status:"ready".into(),error:None}};
+        let a=serde_json::to_value(folder).unwrap();let b=serde_json::to_value(file).unwrap();
+        assert_eq!(a["kind"],"folder");assert_eq!(a["files"],3);assert_eq!(a["id"],2);
+        assert_eq!(b["kind"],"file");assert_eq!(b["modified_ms"],5);assert_eq!(b["id"],2);
+    }
 }
 
 #[derive(Serialize, serde::Deserialize)]

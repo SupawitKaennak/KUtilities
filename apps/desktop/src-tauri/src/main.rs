@@ -6,7 +6,10 @@ mod keyboard_hotkeys;
 mod utilities;
 mod zones;
 mod window_mode;
+mod toolbar_submenu;
 mod toolbar_tooltip;
+mod startup;
+mod tray;
 mod storage;
 mod clipboard_watch;
 
@@ -25,6 +28,9 @@ fn main() {
         return;
     }
     tauri::Builder::default()
+        .manage(startup::StartupState::default())
+        .setup(|app| { tray::setup(app)?; startup::start_watchdog(app.handle().clone()); Ok(()) })
+        .on_window_event(tray::on_window_event)
         .manage(window_mode::WindowMode::default())
         .manage(std::sync::Arc::new(toolbar_tooltip::TooltipManager::default()))
         .manage(clipboard_watch::ClipboardWatcher::default())
@@ -47,6 +53,7 @@ fn main() {
             kutilities_ai_assistant::LocalServer::default(),
         ))
         .invoke_handler(tauri::generate_handler![
+            startup::reveal_main_window,
             clipboard_watch::clipboard_watch_set,
             clipboard_watch::clipboard_watch_status,
             basic::read_clipboard,
@@ -61,6 +68,7 @@ fn main() {
             storage::cleanup_scan,
             storage::cleanup_status,
             storage::cleanup_delete,
+            storage::cleanup_delete_folder,
             storage::cleanup_cancel,
             storage::recycle_list,
             storage::recycle_restore,
@@ -70,6 +78,9 @@ fn main() {
             storage::winfr::winfr_cancel,
             monitor::system_snapshot,
             monitor::process_terminate,
+            monitor::memory_cleanup_snapshot,
+            monitor::memory_cleanup_processes,
+            monitor::memory_cleanup_run,
             process_icon::process_icon,
             monitor::performance_snapshot,
             monitor::monitor_boost_start,
@@ -81,6 +92,9 @@ fn main() {
             toolbar_tooltip::show_toolbar_tooltip,
             toolbar_tooltip::hide_toolbar_tooltip,
             window_mode::window_display_mode,
+            toolbar_submenu::show_toolbar_submenu,
+            toolbar_submenu::toolbar_submenu_select,
+            toolbar_submenu::toolbar_submenu_dismiss,
             window_mode::window_set_pin,
             basic::exit_after_cleanup,
             disk::list_disks,
@@ -133,6 +147,8 @@ fn main() {
             utilities::ocr::ocr_clipboard_sequence,
             utilities::ocr::ocr_capture_status,
             utilities::ocr::translate_google,
+            utilities::ocr_translate::ocr_translation_models,
+            utilities::ocr_translate::ocr_translate_ai,
             utilities::sdxl::sdxl_status,
             utilities::sdxl::sdxl_start,
             utilities::sdxl::sdxl_inpaint,
@@ -142,6 +158,10 @@ fn main() {
             utilities::converter::converter_cancel,
             utilities::dialogs::choose_files,
             utilities::network::network_check,
+            utilities::network::network_ping_many,
+            utilities::firewall::network_adapters,
+            utilities::firewall::firewall_snapshot,
+            utilities::firewall::firewall_change,
             utilities::ai::ai_server_status,
             utilities::ai::ai_start_server,
             utilities::ai::ai_stop_server,

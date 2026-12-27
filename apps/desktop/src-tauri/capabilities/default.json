@@ -2,13 +2,17 @@
   "identifier": "default",
   "description": "Main application window",
   "windows": [
-    "main"
+    "main",
+    "toolbar-submenu-files",
+    "toolbar-submenu-network"
   ],
   "permissions": [
     "core:default",
     "core:window:allow-start-dragging",
     "core:window:allow-minimize",
     "core:window:allow-unminimize",
+    "core:window:allow-hide",
+    "core:window:allow-show",
     "core:window:allow-set-focus"
   ]
 }
