@@ -1,7 +1,7 @@
 # KUtilities
 
 <p align="center">
-  <img src="https://github.com/user-attachments/assets/76b7fff0-1028-42f6-8605-b0b417a91038" alt="KTranslator application banner" width="100%">
+  <img src="https://github.com/user-attachments/assets/76b7fff0-1028-42f6-8605-b0b417a91038" alt="KTranslator application banner" width="50%">
 </p>
 
 ชุดเครื่องมือ Windows ที่สร้างด้วย Rust, Tauri 2, React และ TypeScript
