@@ -13,6 +13,7 @@ pub(crate) struct BackgroundStatus {
 #[tauri::command]
 pub(crate) fn background_status(
     sdxl: tauri::State<'_, std::sync::Arc<crate::utilities::sdxl::SdxlManager>>,
+    overlay: tauri::State<'_, std::sync::Arc<crate::ocr_overlay::OverlayManager>>,
     dependencies: tauri::State<'_, std::sync::Arc<crate::utilities::dependencies::DependencyManager>>,
     automation: tauri::State<'_, std::sync::Arc<kutilities_automation::Automation>>,
     clicker: tauri::State<'_, clicker_hotkey::ClickerHotkey>,
@@ -35,7 +36,7 @@ pub(crate) fn background_status(
         "playing" => activities.push("Macro".into()),
         _ => {}
     }
-    if sdxl.running()? { activities.push("OCR & Translate".into()); }
+    if sdxl.running()? || overlay.active() { activities.push("OCR & Translate".into()); }
     for owner in dependencies.active() {let label=match owner.as_str(){"ocr"=>"OCR & Translate","media"=>"File Converter","clipboard"=>"Clipboard","ai"=>"AI Assistant","recovery"=>"File Recovery","monitor"=>"NVIDIA setup",_=>continue};if !activities.iter().any(|activity|activity==label){activities.push(label.into());}}
     if disks.is_running()? { activities.push("Disk Analyzer".into()); }
     if converter.snapshot()?.running { activities.push("File Converter".into()); }
@@ -102,7 +103,9 @@ async fn cleanup_tool(
 #[tauri::command]
 pub(crate) async fn deactivate_tool(
     tool: String,
+    app: tauri::AppHandle,
     sdxl: tauri::State<'_, std::sync::Arc<crate::utilities::sdxl::SdxlManager>>,
+    overlay: tauri::State<'_, std::sync::Arc<crate::ocr_overlay::OverlayManager>>,
     dependencies: tauri::State<'_, std::sync::Arc<crate::utilities::dependencies::DependencyManager>>,
     launcher: tauri::State<'_, hotkey::Hotkey>,
     clicker: tauri::State<'_, clicker_hotkey::ClickerHotkey>,
@@ -119,7 +122,7 @@ pub(crate) async fn deactivate_tool(
     watcher: tauri::State<'_, clipboard_watch::ClipboardWatcher>,
 ) -> Result<(), String> {
     if tool=="gpu-driver" { dependencies.stop("monitor")?; } else if tool!="monitor" { dependencies.stop(&tool)?; }
-    if tool == "ocr" { sdxl.stop()?; }
+    if tool == "ocr" { sdxl.stop()?; overlay.stop(&app)?; }
     if tool == "clipboard" { watcher.stop()?; }
     if tool == "media" {
         let converter = converter.inner().clone();

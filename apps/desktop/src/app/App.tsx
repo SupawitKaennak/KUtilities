@@ -1,5 +1,8 @@
 import { flushKeySaves } from "../features/ai/assistant-store";
-import { flushTranslationKeys } from "../features/ocr/translation-store";
+import { flushTranslationKeys, readTranslationConfig } from "../features/ocr/translation-store";
+import { readOcrLanguages } from "../features/ocr/language-preferences";
+import { overlaySnapshot, startScreenOverlay } from "../features/ocr/screen-overlay-session";
+import { getInpaintWorkspace } from "../features/ocr/inpaint-workspace";
 import { MiniToolbar } from "./components/MiniToolbar";
 import { HomeDashboard } from "./components/HomeDashboard";
 import { ToolDialog } from "./components/ToolDialog";
@@ -105,6 +108,13 @@ export default function App() {
   const openFromBar = async (id: ToolId, selectedSection?:ToolbarSection) => {
     setStorageDrive("");
     if (barBusyRef.current || transitionRef.current) return;
+    if (id==="ocr" && selectedSection==="ocr-overlay") {
+      tooltip.hide();setError("");
+      if(getInpaintWorkspace()?.status==="running"){setError(t("รอให้ SDXL ทำงานเสร็จก่อนเปลี่ยนภาพ"));return;}
+      await startScreenOverlay({...readOcrLanguages(),translation:readTranslationConfig()});
+      const failure=overlaySnapshot().error;if(failure)setError(failure);
+      return;
+    }
     barBusyRef.current=true; setBarBusy(true); setError("");tooltip.hide();
     try {
       setSection(selectedSection);

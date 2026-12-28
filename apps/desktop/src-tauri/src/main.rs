@@ -18,6 +18,7 @@ mod basic;
 mod disk;
 mod monitor;
 mod process_icon;
+mod ocr_overlay;
 
 fn main() {
     if std::env::args_os().any(|arg| arg == "--verify-package") {
@@ -34,6 +35,7 @@ fn main() {
         .manage(window_mode::WindowMode::default())
         .manage(std::sync::Arc::new(toolbar_tooltip::TooltipManager::default()))
         .manage(clipboard_watch::ClipboardWatcher::default())
+        .manage(std::sync::Arc::new(ocr_overlay::OverlayManager::default()))
         .manage(disk::DiskManager::default())
         .manage(std::sync::Arc::new(storage::windows_cleanup::Manager::default()))
         .manage(std::sync::Arc::new(storage::winfr::Manager::default()))
@@ -146,6 +148,16 @@ fn main() {
             utilities::ocr::ocr_clipboard_png,
             utilities::ocr::ocr_clipboard_sequence,
             utilities::ocr::ocr_capture_status,
+            ocr_overlay::ocr_overlay_capture,
+            ocr_overlay::ocr_overlay_select,
+            ocr_overlay::ocr_overlay_cancel_selection,
+            ocr_overlay::ocr_overlay_controls,
+            ocr_overlay::ocr_overlay_show,
+            ocr_overlay::ocr_overlay_image,
+            ocr_overlay::ocr_overlay_status,
+            ocr_overlay::ocr_overlay_get_status,
+            ocr_overlay::ocr_overlay_action,
+            ocr_overlay::ocr_overlay_close,
             utilities::ocr::translate_google,
             utilities::ocr_translate::ocr_translation_models,
             utilities::ocr_translate::ocr_translate_ai,

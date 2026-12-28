@@ -19,7 +19,7 @@
 
 เมื่อย่อหน้าต่าง โปรแกรมจะอยู่ใน system tray คลิกไอคอนเพื่อเปิดกลับ หรือคลิกขวาเพื่อเปิดและออกจากโปรแกรม
 
-- **OCR & Translate:** วางภาพ เลือกไฟล์หรือจับภาพหน้าจอเพื่ออ่านด้วย PaddleOCR ในเครื่อง แล้วเลือก Google Translate, Ollama, OpenAI, Gemini, Groq, OpenRouter หรือ API ที่เข้ากันได้เพื่อแปล ข้อความจะถูกส่งไปยังบริการที่เลือกและอาจมีค่าใช้จ่าย ส่วน API key เก็บใน Windows Credential Manager; custom API ใช้ HTTPS หรือ HTTP เฉพาะ loopback
+- **OCR & Translate:** วางภาพ เลือกไฟล์หรือจับภาพหน้าจอเพื่ออ่านด้วย PaddleOCR ในเครื่อง หรือเลือกพื้นที่บนจอเพื่อแปลทับเป็น overlay ที่ปิดและเลือกใหม่ได้ เลือก Google Translate, Ollama, OpenAI, Gemini, Groq, OpenRouter หรือ API ที่เข้ากันได้เพื่อแปล ข้อความจะถูกส่งไปยังบริการที่เลือกและอาจมีค่าใช้จ่าย ส่วน API key เก็บใน Windows Credential Manager; custom API ใช้ HTTPS หรือ HTTP เฉพาะ loopback บางเกมโหมดเต็มจอหรือเนื้อหาที่ป้องกันอาจจับภาพไม่ได้
 - **SDXL Inpainting:** ติดตั้ง Python และ runtime แล้วดาวน์โหลดโมเดลจากหน้า OCR ก่อนกดลบข้อความ ใช้ NVIDIA CUDA และพื้นที่หลาย GB ภาพใหญ่จะถูกย่อระหว่างประมวลผล ตำแหน่ง สี ขอบ และพื้นหลังเป็นค่าประมาณ ผลการเติมภาพอาจไม่ตรงต้นฉบับ
 - **Disk Management & File Tools:** รวม Disk Analyzer, Disk Cleanup และ File Recovery ไว้ในเมนูเดียว การกู้ไฟล์ที่ลบถาวรใช้ Windows File Recovery พร้อมสิทธิ์ผู้ดูแลและไดรฟ์ปลายทางคนละไดรฟ์ โดยไม่รับประกันผล
 - **Network Tools:** ตรวจ MAC address, DNS, ping หลายปลายทาง, traceroute, TCP และใบรับรอง TLS พร้อมดูสถานะ Firewall จัดการแต่ละโปรไฟล์และกฎโปรแกรมที่สร้างโดย KUtilities การเปลี่ยน Firewall ต้องได้รับสิทธิ์ผู้ดูแล
@@ -68,7 +68,7 @@ Choose a tool from the dashboard or wheel. Supported tasks can continue after th
 
 Minimizing the window keeps the app in the system tray. Click its icon to restore the window, or right-click it to open or quit the app.
 
-- **OCR & Translate:** Paste an image, choose a file or capture part of the screen to read text locally with PaddleOCR. Translate using Google Translate, Ollama, OpenAI, Gemini, Groq, OpenRouter or a compatible API. Text is sent to the selected service and charges may apply. API keys are stored in Windows Credential Manager; custom APIs use HTTPS or loopback-only HTTP.
+- **OCR & Translate:** Paste an image, choose a file or capture part of the screen to read text locally with PaddleOCR. You can also select a screen area and display the translation in place as an overlay, then close it or select again. Translate using Google Translate, Ollama, OpenAI, Gemini, Groq, OpenRouter or a compatible API. Text is sent to the selected service and charges may apply. API keys are stored in Windows Credential Manager; custom APIs use HTTPS or loopback-only HTTP. Some exclusive fullscreen games or protected content may not be capturable.
 - **SDXL Inpainting:** Install Python and the runtime, then download the model from the OCR menu before removing text. This requires NVIDIA CUDA and several GB of storage. Large images are reduced during processing; text position, color, border and background are approximate, and the filled image may differ from the original.
 - **Disk Management & File Tools:** Includes Disk Analyzer, Disk Cleanup and File Recovery. Recovering permanently deleted files uses Windows File Recovery, administrator privileges and a destination on a different drive; recovery is not guaranteed.
 - **Network Tools:** Inspect MAC addresses, DNS, multiple ping targets, traceroutes, TCP and TLS certificates. View firewall status and manage profiles and program rules created by KUtilities. Firewall changes require administrator privileges.
