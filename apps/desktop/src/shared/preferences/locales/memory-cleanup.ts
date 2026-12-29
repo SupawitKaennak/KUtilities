@@ -33,5 +33,5 @@ export const translations:Record<string,string>={
  "ผลกระทบสูง ไม่แนะนำให้ทำเป็นประจำ":"Higher impact · not recommended routinely",
  "ย้ายหน้าหน่วยความจำออกจาก Working Set ของโปรเซส อาจทำให้โปรแกรมสะดุดหรือช้าลงขณะโหลดข้อมูลกลับ":"Moves pages out of process working sets and may cause stutters while apps load them again.",
  "ไม่ควรบังคับล้าง Modified หรือหน่วยความจำของ Kernel / Driver เพื่อเพิ่ม RAM ส่วนเหล่านี้เกี่ยวข้องกับข้อมูลและความเสถียรของระบบ":"Do not force-clear modified pages or kernel/driver memory to increase free RAM. These relate to data and system stability.",
- "คำสั่งล้างต้องเปิด KUtilities แบบผู้ดูแลระบบ และต้องกดยืนยันทุกครั้ง ไม่มีการล้างอัตโนมัติ":"Cleanup requires running KUtilities as administrator and confirmation each time. No cleanup is automatic.",
+ "คำสั่งล้างต้องยืนยันทุกครั้ง และ Windows อาจขอสิทธิ์ผู้ดูแลระบบ ไม่มีการล้างอัตโนมัติ":"Each cleanup requires confirmation, and Windows may request administrator approval. No cleanup is automatic.",
 };

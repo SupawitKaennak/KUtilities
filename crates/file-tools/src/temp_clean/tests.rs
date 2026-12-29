@@ -527,3 +527,82 @@ fn replacement_file_with_same_size_and_modified_time_is_not_deleted() {
     std::fs::remove_file(old).unwrap();
     std::fs::remove_dir(root).unwrap();
 }
+
+#[test]
+fn mixed_delete_removes_selected_files_and_folder_trees_once() {
+    let root = test_root("mixed-batch");
+    let folder = root.join("folder");
+    std::fs::create_dir_all(folder.join("nested")).unwrap();
+    let outside = root.join("selected.tmp");
+    let keep = root.join("keep.tmp");
+    std::fs::write(&outside, b"a").unwrap();
+    std::fs::write(&keep, b"keep").unwrap();
+    std::fs::write(folder.join("nested").join("child.tmp"), b"bb").unwrap();
+    let manager = scanned_manager(&root);
+    let before = manager.snapshot().unwrap();
+    let file = before.items.iter().find(|i| Path::new(&i.path) == outside).unwrap().id;
+    let nested_file = before.items.iter().find(|i| i.path.ends_with("child.tmp")).unwrap().id;
+    let dir = manager.folders_page(0).unwrap().items.into_iter().find(|i| Path::new(&i.path) == folder).unwrap().id;
+    manager.delete_mixed(vec![file, nested_file], vec![dir], false, before.generation).unwrap();
+    wait_for(&manager);
+    let after = manager.snapshot().unwrap();
+    assert_eq!((after.deleted_count, after.folders_deleted, after.deleted_bytes), (2, 2, 3));
+    assert!(!outside.exists() && !folder.exists() && keep.exists());
+    std::fs::remove_file(keep).unwrap();
+    std::fs::remove_dir(root).unwrap();
+}
+#[test]
+fn mixed_select_all_respects_file_exclusion_and_keeps_nonempty_folder() {
+    let root = test_root("mixed-excluded");
+    let folder = root.join("folder");
+    std::fs::create_dir(&folder).unwrap();
+    let keep = folder.join("keep.tmp");
+    std::fs::write(&keep, b"keep").unwrap();
+    std::fs::write(root.join("remove.tmp"), b"remove").unwrap();
+    let manager = scanned_manager(&root);
+    let before = manager.snapshot().unwrap();
+    let excluded = before.items.iter().find(|i| Path::new(&i.path) == keep).unwrap().id;
+    manager.delete_mixed(vec![excluded], vec![], true, before.generation).unwrap();
+    wait_for(&manager);
+    let after = manager.snapshot().unwrap();
+    assert_eq!((after.deleted_count, after.folders_failed), (1, 1));
+    assert!(keep.exists() && folder.exists());
+    std::fs::remove_file(keep).unwrap();
+    std::fs::remove_dir(folder).unwrap();
+    std::fs::remove_dir(root).unwrap();
+}
+#[test]
+fn mixed_delete_rejects_stale_generation_and_invalid_folder() {
+    let root = test_root("mixed-invalid");
+    std::fs::create_dir(root.join("folder")).unwrap();
+    let manager = scanned_manager(&root);
+    assert!(manager.delete_mixed(vec![], vec![0], false, 1).is_err());
+    assert!(manager.delete_mixed(vec![], vec![999], false, 0).is_err());
+    assert!(root.join("folder").exists());
+    std::fs::remove_dir(root.join("folder")).unwrap();
+    std::fs::remove_dir(root).unwrap();
+}
+#[cfg(windows)]
+#[test]
+fn mixed_delete_skips_locked_file_and_retains_parent() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let root = test_root("mixed-locked");
+    let folder = root.join("folder");
+    std::fs::create_dir(&folder).unwrap();
+    let locked = folder.join("locked.tmp");
+    let removable = folder.join("remove.tmp");
+    std::fs::write(&locked, b"locked").unwrap();
+    std::fs::write(&removable, b"remove").unwrap();
+    let manager = scanned_manager(&root);
+    let id = manager.folders_page(0).unwrap().items[0].id;
+    let handle = std::fs::OpenOptions::new().read(true).share_mode(7).open(&locked).unwrap();
+    manager.delete_mixed(vec![], vec![id], false, 0).unwrap();
+    wait_for(&manager);
+    let after = manager.snapshot().unwrap();
+    assert_eq!((after.deleted_count, after.failed_count, after.folders_failed), (1, 1, 1));
+    assert!(locked.exists() && folder.exists() && !removable.exists());
+    drop(handle);
+    std::fs::remove_file(locked).unwrap();
+    std::fs::remove_dir(folder).unwrap();
+    std::fs::remove_dir(root).unwrap();
+}

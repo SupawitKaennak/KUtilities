@@ -1,5 +1,5 @@
 import { strict as assert } from "node:assert";
-import { generate, templates, windowsSnapPresets, extraSnapPresets, uniquePresetLayouts } from "../src/features/window-manager/zone-layouts.ts";
+import { generate, templates, windowsSnapPresets, extraSnapPresets, uniquePresetLayouts, normalizeSettings } from "../src/features/window-manager/zone-layouts.ts";
 const base = {id:"test",name:"Test",kind:"grid",rows:1,columns:1,gap:8,priority:60};
 function verifyPartition(zones) {
  assert.equal(zones.reduce((sum,z)=>sum+z.width*z.height,0),10000*10000);
@@ -32,3 +32,13 @@ for(const preset of [...templates,...windowsSnapPresets,...extraSnapPresets]){
  const canonical=catalog.layouts.find(item=>item.id===catalog.canonicalIds[preset.id]);
  assert.ok(canonical);assert.deepEqual(generate(canonical),generate(preset));
 }
+
+assert.ok([...templates,...windowsSnapPresets,...extraSnapPresets].every(layout=>layout.gap===0));
+const oldSettings={custom:[{...base,id:"custom-old"}],selected:{display:{...base},other:{...base,gap:12}}};
+const migrated=normalizeSettings(oldSettings);
+assert.equal(migrated.custom[0].gap,0);
+assert.equal(migrated.selected.display.gap,0);
+assert.equal(migrated.selected.other.gap,12);
+assert.equal(oldSettings.selected.display.gap,8);
+const chosen={...migrated,selected:{display:{...base,gap:8}}};
+assert.equal(normalizeSettings(chosen).selected.display.gap,8);

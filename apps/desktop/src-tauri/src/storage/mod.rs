@@ -21,8 +21,8 @@ pub fn cleanup_status(
     state.snapshot_page(offset.unwrap_or(0))
 }
 #[tauri::command]
-pub fn cleanup_delete(ids: Vec<usize>, all:Option<bool>, generation:u64, state: tauri::State<'_, Cleanup>) -> Result<(), String> {
-    state.delete(ids,all.unwrap_or(false),Some(generation))
+pub fn cleanup_delete(ids: Vec<usize>, folder_ids: Vec<usize>, all:Option<bool>, generation:u64, state: tauri::State<'_, Cleanup>) -> Result<(), String> {
+    state.delete_mixed(ids,folder_ids,all.unwrap_or(false),generation)
 }
 #[tauri::command]
 pub fn cleanup_delete_folder(id:usize,generation:u64,state:tauri::State<'_,Cleanup>)->Result<(),String>{

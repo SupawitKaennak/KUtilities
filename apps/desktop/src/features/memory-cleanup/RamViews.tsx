@@ -40,7 +40,7 @@ export function MemoryActions({busy,run,message,error}:{busy:boolean;run:(action
   <article className="ram-action"><div><span className="ram-risk caution">{t("ผลกระทบปานกลาง")}</span><h4>{t("ล้าง Standby cache")}</h4><p>{t("ลบแคชที่พร้อมนำกลับมาใช้ Windows อาจต้องอ่านข้อมูลจากดิสก์ใหม่ เหมาะสำหรับตรวจสอบปัญหาเฉพาะครั้ง")}</p></div><button className="secondary" disabled={busy} onClick={()=>void run("standby")}><Trash2 size={15}/>{t("ล้าง Standby cache")}</button></article>
   <article className="ram-action"><div><span className="ram-risk high">{t("ผลกระทบสูง ไม่แนะนำให้ทำเป็นประจำ")}</span><h4>{t("ลด Working Sets")}</h4><p>{t("ย้ายหน้าหน่วยความจำออกจาก Working Set ของโปรเซส อาจทำให้โปรแกรมสะดุดหรือช้าลงขณะโหลดข้อมูลกลับ")}</p></div><button className="secondary" disabled={busy} onClick={()=>void run("working_sets")}><RefreshCw size={15}/>{t("ลด Working Sets")}</button></article>
   <div className="ram-warning"><AlertTriangle size={18}/><p>{t("ไม่ควรบังคับล้าง Modified หรือหน่วยความจำของ Kernel / Driver เพื่อเพิ่ม RAM ส่วนเหล่านี้เกี่ยวข้องกับข้อมูลและความเสถียรของระบบ")}</p></div>
-  <p className="ram-note">{t("คำสั่งล้างต้องเปิด KUtilities แบบผู้ดูแลระบบ และต้องกดยืนยันทุกครั้ง ไม่มีการล้างอัตโนมัติ")}</p>
+  <p className="ram-note">{t("คำสั่งล้างต้องยืนยันทุกครั้ง และ Windows อาจขอสิทธิ์ผู้ดูแลระบบ ไม่มีการล้างอัตโนมัติ")}</p>
   {message&&<p className="feedback" role="status">{message}</p>}{error&&<p className="feedback error" role="alert">{error}</p>}
  </section>;
 }

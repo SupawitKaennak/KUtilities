@@ -1,4 +1,9 @@
 export const translations: Record<string, string> = {
+  "คำนวณหลังลบ": "Calculated after cleanup",
+  "เลือกไฟล์และโฟลเดอร์ทุกหน้า": "Select files and folders on all pages",
+  "ลบรายการที่เลือก": "Delete selected items",
+  "ลบ {0} รายการที่เลือกถาวรหรือไม่? โฟลเดอร์ที่เลือกจะรวมไฟล์และโฟลเดอร์ย่อยที่สแกนพบ โดยข้ามรายการที่ใช้งานหรือเปลี่ยนหลังสแกน": "Permanently delete {0} selected items? Selected folders include scanned files and subfolders. Items in use or changed since the scan are skipped.",
+  "เลือกไฟล์และโฟลเดอร์พร้อมกันได้ · การเลือกโฟลเดอร์รวมรายการย่อยที่สแกนพบ · ข้ามลิงก์ ไฟล์ที่เปิดอยู่หรือเปลี่ยนหลังสแกน · ไฟล์ที่ไม่ได้เปิดค้างอาจยังจำเป็นต่อโปรแกรม": "Select files and folders together. Selecting a folder includes its scanned contents. Links and files in use or changed since the scan are skipped. Files without open handles may still be needed by apps.",
   "รายการที่ตรวจพบ": "Items found",
   "ไฟล์ {0} · โฟลเดอร์ {1}": "Files {0} · Folders {1}",
   "กำลังลบรายการที่เลือก…": "Deleting selected items…",

@@ -59,7 +59,7 @@ fn winfr() -> Option<PathBuf> {
     kutilities_core::find_executable("WinFR.exe", &extra)
 }
 #[cfg(windows)]
-fn elevated() -> bool {
+pub(crate) fn elevated() -> bool {
     use windows_sys::Win32::{
         Foundation::{CloseHandle, HANDLE},
         Security::{GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY},
@@ -84,7 +84,7 @@ fn elevated() -> bool {
     }
 }
 #[cfg(not(windows))]
-fn elevated() -> bool {
+pub(crate) fn elevated() -> bool {
     false
 }
 pub fn availability() -> Availability {

@@ -48,6 +48,7 @@ pub struct Snapshot {
     pub skipped: u64,
     pub total: usize,
     pub ready_count: usize,
+    pub ready_folders: usize,
     pub ready_bytes: u64,
     pub deleted_count: usize,
     pub deleted_bytes: u64,
@@ -186,6 +187,7 @@ fn walk(root: &Path, flag: &AtomicBool, data: &Arc<Mutex<Data>>) {
                 let id=d.folders.len();
                 d.folders.push(FolderRecord{item:FolderItem{id,path:path.to_string_lossy().into_owned(),files:0,size:0,status:"ready".into(),error:None},path:path.clone(),parent,created:meta.created().ok(),identity});
                 d.order.push(EntryRef::Folder(id));
+                d.snapshot.ready_folders += 1;
                 stack.push((path,Some(id)));
                 continue;
             }
@@ -363,7 +365,7 @@ impl Manager {
         let d=self.data.lock().map_err(|e|e.to_string())?;
         let s=&d.snapshot;
         let entries=d.order.iter().skip(offset).take(PAGE_SIZE).map(|entry|match entry{EntryRef::File(id)=>CleanupEntry::File{item:s.items[*id].clone()},EntryRef::Folder(id)=>CleanupEntry::Folder{item:d.folders[*id].item.clone()}}).collect();
-        Ok(Snapshot{generation:s.generation,folder_revision:s.folder_revision,folders_deleted:s.folders_deleted,folders_failed:s.folders_failed,stage:s.stage.clone(),root:s.root.clone(),items:s.items.iter().skip(offset).take(PAGE_SIZE).cloned().collect(),entries,entry_count:d.order.len(),skipped:s.skipped,total:s.total,ready_count:s.ready_count,ready_bytes:s.ready_bytes,deleted_count:s.deleted_count,deleted_bytes:s.deleted_bytes,failed_count:s.failed_count,limited:s.limited,error:s.error.clone()})
+        Ok(Snapshot{generation:s.generation,folder_revision:s.folder_revision,folders_deleted:s.folders_deleted,folders_failed:s.folders_failed,stage:s.stage.clone(),root:s.root.clone(),items:s.items.iter().skip(offset).take(PAGE_SIZE).cloned().collect(),entries,entry_count:d.order.len(),skipped:s.skipped,total:s.total,ready_count:s.ready_count,ready_folders:s.ready_folders,ready_bytes:s.ready_bytes,deleted_count:s.deleted_count,deleted_bytes:s.deleted_bytes,failed_count:s.failed_count,limited:s.limited,error:s.error.clone()})
     }
     pub fn folders_page(&self,offset:usize)->Result<FolderPage,String>{
         let d=self.data.lock().map_err(|e|e.to_string())?;
@@ -451,6 +453,84 @@ impl Manager {
         *job = Some(Job { cancel, handle });
         Ok(())
     }
+    /// Delete a mixed snapshot selection in one job. Folder selections include their scanned descendants.
+    pub fn delete_mixed(&self, file_ids: Vec<usize>, folder_ids: Vec<usize>, all: bool, generation: u64) -> Result<(), String> {
+        use std::collections::HashSet;
+        let mut job = self.replace_job()?;
+        let (root, files, folders, roots, root_for) = {
+            let mut d = self.data.lock().map_err(|e| e.to_string())?;
+            if generation != d.snapshot.generation { return Err("Scan changed; scan again".into()); }
+            if d.snapshot.stage != "ready" && d.snapshot.stage != "finished" { return Err("Scan before cleaning".into()); }
+            let file_set: HashSet<_> = file_ids.into_iter().collect();
+            let folder_set: HashSet<_> = folder_ids.into_iter().collect();
+            if file_set.iter().any(|&id| d.snapshot.items.get(id).is_none_or(|item| item.status != "ready")) { return Err("Selection contains a file already processed".into()); }
+            if folder_set.iter().any(|&id| d.folders.get(id).is_none_or(|folder| folder.item.status != "ready")) { return Err("Selection contains a folder already processed".into()); }
+            let mut included = vec![false; d.folders.len()];
+            let mut roots = HashSet::new();
+            let mut root_for = vec![None; d.folders.len()];
+            for (id, folder) in d.folders.iter().enumerate() {
+                if folder.item.status != "ready" { continue; }
+                let inherited = folder.parent.is_some_and(|parent| included[parent]);
+                included[id] = if all { !folder_set.contains(&id) } else { inherited || folder_set.contains(&id) };
+                if included[id] {
+                    root_for[id] = if inherited { folder.parent.and_then(|parent| root_for[parent]) } else { roots.insert(id); Some(id) };
+                }
+            }
+            let folders: Vec<_> = (0..d.folders.len()).rev().filter(|&id| included[id]).collect();
+            let files: Vec<_> = d.snapshot.items.iter().filter(|item| {
+                if item.status != "ready" { return false; }
+                if all { !file_set.contains(&item.id) }
+                else { file_set.contains(&item.id) || d.file_parents[item.id].is_some_and(|parent| included[parent]) }
+            }).map(|item| item.id).collect();
+            if files.is_empty() && folders.is_empty() { return Err("Select files or folders to clean".into()); }
+            d.snapshot.stage = "deleting".into();
+            (d.root.clone(), files, folders, roots, root_for)
+        };
+        let cancel = Arc::new(AtomicBool::new(false));
+        let flag = cancel.clone();
+        let data = self.data.clone();
+        let handle = thread::spawn(move || {
+            let mut blocked = Vec::new();
+            let mut checked_roots = std::collections::HashMap::new();
+            let mut to_probe = folders.clone();
+            to_probe.reverse();
+            for id in to_probe {
+                if flag.load(Ordering::Acquire) { break; }
+                let folder = { data.lock().unwrap().folders[id].clone() };
+                if blocked.iter().any(|p| folder.path.starts_with(p)) { continue; }
+                if let Err(error) = probe_folder(&root, &folder) {
+                    blocked.push(folder.path.clone());
+                    let mut d = data.lock().unwrap();
+                    let item = &mut d.folders[id].item;
+                    item.status = "skipped".into(); item.error = Some(error);
+                    d.snapshot.folders_failed += 1;
+                    d.snapshot.ready_folders = d.snapshot.ready_folders.saturating_sub(1);
+                    d.snapshot.folder_revision = d.snapshot.folder_revision.saturating_add(1);
+                } else if roots.contains(&id) { checked_roots.insert(id, folder); }
+            }
+            for id in files {
+                if flag.load(Ordering::Acquire) { break; }
+                let (path, parent) = { let d = data.lock().unwrap(); (d.candidates[id].path.clone(), d.file_parents[id]) };
+                if blocked.iter().any(|p| path.starts_with(p)) { continue; }
+                if parent.and_then(|p| root_for[p]).and_then(|id| checked_roots.get(&id)).is_some_and(|f| folder_identity(&root, f).is_err()) { continue; }
+                process_file(&root, id, &data);
+            }
+            for id in folders {
+                if flag.load(Ordering::Acquire) { break; }
+                let folder = { data.lock().unwrap().folders[id].clone() };
+                if folder.item.status != "ready" || blocked.iter().any(|p| folder.path.starts_with(p)) { continue; }
+                let result = delete_folder_candidate(&root, &folder);
+                let mut d = data.lock().unwrap();
+                let item = &mut d.folders[id].item;
+                match result { Ok(()) => { item.status = "deleted".into(); d.snapshot.folders_deleted += 1; }, Err(e) => { item.status = "skipped".into(); item.error = Some(e); d.snapshot.folders_failed += 1; } }
+                d.snapshot.ready_folders = d.snapshot.ready_folders.saturating_sub(1);
+                d.snapshot.folder_revision = d.snapshot.folder_revision.saturating_add(1);
+            }
+            data.lock().unwrap().snapshot.stage = if flag.load(Ordering::Acquire) { "cancelled" } else { "finished" }.into();
+        });
+        *job = Some(Job { cancel, handle });
+        Ok(())
+    }
     pub fn delete_folder(&self,id:usize,generation:u64)->Result<(),String>{
         let mut job=self.replace_job()?;
         let (root,top,files,folders)={
@@ -480,11 +560,11 @@ impl Manager {
                     let result=delete_folder_candidate(&root,&folder);
                     let mut d=data.lock().unwrap();let item=&mut d.folders[folder_id].item;
                     match result{Ok(())=>{item.status="deleted".into();d.snapshot.folders_deleted+=1},Err(e)=>{item.status="skipped".into();item.error=Some(e);d.snapshot.folders_failed+=1}}
-                    d.snapshot.folder_revision=d.snapshot.folder_revision.saturating_add(1);
+                    d.snapshot.ready_folders=d.snapshot.ready_folders.saturating_sub(1);d.snapshot.folder_revision=d.snapshot.folder_revision.saturating_add(1);
                 }
             }
             let mut d=data.lock().unwrap();
-            if let Some(error)=identity_error {let item=&mut d.folders[id].item;item.status="skipped".into();item.error=Some(error);d.snapshot.folders_failed+=1;d.snapshot.folder_revision=d.snapshot.folder_revision.saturating_add(1);}
+            if let Some(error)=identity_error {let item=&mut d.folders[id].item;item.status="skipped".into();item.error=Some(error);d.snapshot.folders_failed+=1;d.snapshot.ready_folders=d.snapshot.ready_folders.saturating_sub(1);d.snapshot.folder_revision=d.snapshot.folder_revision.saturating_add(1);}
             d.snapshot.stage=if flag.load(Ordering::Acquire){"cancelled"}else{"finished"}.into();
         });
         *job=Some(Job{cancel,handle});Ok(())

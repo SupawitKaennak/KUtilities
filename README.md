@@ -13,7 +13,7 @@
 
 ### เริ่มใช้งาน
 
-แตกไฟล์ `KUtilities-windows-x64.zip` แล้วเปิด `kutilities-desktop.exe` โดยเก็บ DLL ไว้ข้างโปรแกรม ต้องใช้ Windows 10/11 แบบ 64 บิตและ Microsoft Edge WebView2 Runtime ดาวน์โหลดโมเดล PaddleOCR, SDXL และเครื่องมือภายนอกได้จากเมนูของโปรแกรม
+แตกไฟล์ `KUtilities-windows-x64.zip` แล้วเปิด `kutilities-desktop.exe` โดยเก็บ DLL ไว้ข้างโปรแกรม ต้องใช้ Windows 10/11 แบบ 64 บิตและ Microsoft Edge WebView2 Runtime ดาวน์โหลดโมเดล PaddleOCR, SDXL และเครื่องมือภายนอกได้จากเมนูของโปรแกรม คำสั่งที่ต้องใช้สิทธิ์ผู้ดูแลจะแสดงคำแนะนำในเมนู โดยบางคำสั่งขออนุมัติผ่าน Windows UAC
 
 เลือกเครื่องมือจากหน้าหลักหรือ Popup Toolbar งานที่รองรับทำงานต่อเมื่อปิดหน้าเมนูได้ โดยแสดงสถานะและปุ่มหยุดแยกตามเครื่องมือ ภายในเมนูจะแสดงโปรแกรมที่ต้องใช้และปุ่มดาวน์โหลด/ติดตั้งจากแหล่งทางการ ต้องมี Windows Package Manager (App Installer) สำหรับโปรแกรมส่วนใหญ่ Windows อาจขอสิทธิ์หรือการยืนยันเพิ่มเติม ส่วนไดรเวอร์ NVIDIA ต้องเลือกและติดตั้งผ่าน NVIDIA App ตามรุ่นอุปกรณ์ ดู [รายการเครื่องมือทั้งหมด](docs/tools.md)
 
@@ -64,7 +64,7 @@ KUtilities is a Windows productivity toolkit built with Rust, Tauri 2, React and
 
 ### Getting started
 
-Extract `KUtilities-windows-x64.zip` and run `kutilities-desktop.exe`, keeping the DLLs alongside the executable. The app requires 64-bit Windows 10 or 11 and Microsoft Edge WebView2 Runtime. PaddleOCR, SDXL models and external tools can be downloaded from their respective menus.
+Extract `KUtilities-windows-x64.zip` and run `kutilities-desktop.exe`, keeping the DLLs alongside the executable. The app requires 64-bit Windows 10 or 11 and Microsoft Edge WebView2 Runtime. PaddleOCR, SDXL models and external tools can be downloaded from their respective menus. Actions requiring administrator permissions show guidance in their menus; some request approval through Windows UAC.
 
 Choose a tool from the dashboard or Popup Toolbar. Supported tasks can continue after their menu is closed, with a separate status and stop button for each tool. Menus list required software and offer downloads or installations from official sources. Most installations require Windows Package Manager (App Installer); Windows may ask for additional permissions or confirmation. NVIDIA drivers must be selected and installed through NVIDIA App for the relevant hardware. See the [complete tool overview](docs/tools.md).
 

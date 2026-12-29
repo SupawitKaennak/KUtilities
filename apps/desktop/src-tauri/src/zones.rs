@@ -14,6 +14,8 @@ pub struct Layout {
 }
 #[derive(Default, Serialize, Deserialize)]
 pub struct Settings {
+    #[serde(default)]
+    pub gap_defaults_version: u8,
     pub custom: Vec<Layout>,
     pub selected: HashMap<String, Layout>,
 }
@@ -163,6 +165,14 @@ mod tests {
             assert_eq!(load_file(&path).unwrap().selected["monitor-1"].kind, kind);
         }
         std::fs::remove_file(path).unwrap();
+    }
+    #[test]
+    fn spacing_version_round_trips_and_old_files_default_to_zero() {
+        let mut old: Settings = serde_json::from_str(r#"{"custom":[],"selected":{}}"#).unwrap();
+        assert_eq!(old.gap_defaults_version, 0);
+        old.gap_defaults_version = 1;
+        let reloaded: Settings = serde_json::from_slice(&serde_json::to_vec(&old).unwrap()).unwrap();
+        assert_eq!(reloaded.gap_defaults_version, 1);
     }
     #[test]
     fn rejects_oversized_and_unknown_layouts() {

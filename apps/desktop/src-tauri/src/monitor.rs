@@ -84,10 +84,12 @@ pub(crate) async fn memory_cleanup_processes()
         .map_err(|e| e.to_string())
 }
 #[tauri::command]
-pub(crate) async fn memory_cleanup_run(action: String) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        kutilities_system_monitor::memory_cleanup::clear(&action)
-    })
+pub(crate) async fn memory_cleanup_run(window: tauri::WebviewWindow, action: String) -> Result<(), String> {
+    #[cfg(windows)]
+    let owner = window.hwnd().map_err(|e| e.to_string())?.0 as isize;
+    #[cfg(not(windows))]
+    let owner = { let _ = window; 0 };
+    tauri::async_runtime::spawn_blocking(move || crate::memory_helper::run(&action, owner))
     .await
     .map_err(|e| e.to_string())?
 }

@@ -55,11 +55,16 @@ pub fn zone_bounds(
         + (monitor.work_height as i64 * (zone.y + zone.height) as i64) / 10000;
     let before = (gap / 2) as i64;
     let after = (gap - gap / 2) as i64;
+    // The gap belongs between zones, not between an outer zone and the work area.
+    let left_gap = if zone.x == 0 { 0 } else { before };
+    let top_gap = if zone.y == 0 { 0 } else { before };
+    let right_gap = if zone.x + zone.width == 10000 { 0 } else { after };
+    let bottom_gap = if zone.y + zone.height == 10000 { 0 } else { after };
     let (x, y, w, h) = (
-        left + before,
-        top + before,
-        right - left - before - after,
-        bottom - top - before - after,
+        left + left_gap,
+        top + top_gap,
+        right - left - left_gap - right_gap,
+        bottom - top - top_gap - bottom_gap,
     );
     if w < 32 || h < 32 {
         return Err("Zone is too small on this display".into());
@@ -71,21 +76,76 @@ pub fn zone_bounds(
         i32::try_from(h).map_err(|_| "Height overflow")?,
     ))
 }
+// Convert a desired visible rectangle into the outer rectangle expected by SetWindowPos.
+// Invalid or unavailable DWM bounds fall back to the original placement.
+#[cfg(any(windows, test))]
+fn corrected_bounds(target: (i32, i32, i32, i32), outer: (i32, i32, i32, i32), visible: (i32, i32, i32, i32)) -> Option<(i32, i32, i32, i32)> {
+    let (x, y, width, height) = target;
+    if width <= 0 || height <= 0 || outer.2 <= outer.0 || outer.3 <= outer.1 || visible.2 <= visible.0 || visible.3 <= visible.1 { return None; }
+    let left = i64::from(x) + i64::from(outer.0) - i64::from(visible.0);
+    let top = i64::from(y) + i64::from(outer.1) - i64::from(visible.1);
+    let right = i64::from(x) + i64::from(width) + i64::from(outer.2) - i64::from(visible.2);
+    let bottom = i64::from(y) + i64::from(height) + i64::from(outer.3) - i64::from(visible.3);
+    let w = right - left;
+    let h = bottom - top;
+    if w <= 0 || h <= 0 { return None; }
+    Some((left.try_into().ok()?, top.try_into().ok()?, w.try_into().ok()?, h.try_into().ok()?))
+}
 #[cfg(windows)]
 mod platform {
     use super::*;
     use windows_sys::Win32::{
         Foundation::{HWND, LPARAM, RECT},
+        Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_EXTENDED_FRAME_BOUNDS},
         Graphics::Gdi::{
             EnumDisplayMonitors, GetMonitorInfoW, MonitorFromWindow, HDC, HMONITOR, MONITORINFO,
             MONITORINFOEXW, MONITOR_DEFAULTTONEAREST,
         },
+        UI::HiDpi::{SetThreadDpiAwarenessContext, DPI_AWARENESS_CONTEXT, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2},
         UI::WindowsAndMessaging::{
             EnumWindows, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsIconic,
             IsWindow, IsWindowVisible, IsZoomed, SetWindowPos, ShowWindow, SWP_NOACTIVATE,
             SWP_NOZORDER, SW_RESTORE,
         },
     };
+    // Both DWM frame bounds and these monitor/window coordinates must use physical pixels.
+    struct DpiScope(DPI_AWARENESS_CONTEXT);
+    impl DpiScope {
+        fn new() -> Self {
+            Self(unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) })
+        }
+        fn active(&self) -> bool { !self.0.is_null() }
+    }
+    impl Drop for DpiScope {
+        fn drop(&mut self) {
+            if self.active() { unsafe { SetThreadDpiAwarenessContext(self.0); } }
+        }
+    }
+
+    // Place once on the target monitor first, so its DPI-dependent frame is known.
+    fn place_visible(hwnd: HWND, target: (i32, i32, i32, i32), physical: bool) -> Result<(), String> {
+        let (x, y, width, height) = target;
+        if unsafe { SetWindowPos(hwnd, std::ptr::null_mut(), x, y, width, height, SWP_NOZORDER | SWP_NOACTIVATE) } == 0 {
+            return Err("Windows could not move the window".into());
+        }
+        if !physical { return Ok(()); }
+        let mut window = RECT::default();
+        let mut visible = RECT::default();
+        let ok = unsafe {
+            GetWindowRect(hwnd, &mut window) != 0 && DwmGetWindowAttribute(
+                hwnd, DWMWA_EXTENDED_FRAME_BOUNDS as u32,
+                &mut visible as *mut RECT as *mut _, std::mem::size_of::<RECT>() as u32,
+            ) >= 0
+        };
+        if !ok { return Ok(()); }
+        let rect = |r: RECT| (r.left, r.top, r.right, r.bottom);
+        if let Some((x, y, width, height)) = super::corrected_bounds(target, rect(window), rect(visible)) {
+            if unsafe { SetWindowPos(hwnd, std::ptr::null_mut(), x, y, width, height, SWP_NOZORDER | SWP_NOACTIVATE) } == 0 {
+                return Err("Windows could not adjust the window frame".into());
+            }
+        }
+        Ok(())
+    }
     unsafe extern "system" fn callback(hwnd: HWND, data: LPARAM) -> i32 {
         // SAFETY: EnumWindows supplies hwnd and list() passes a live Vec pointer as data.
         unsafe {
@@ -163,6 +223,7 @@ mod platform {
         }
     }
     pub fn monitors() -> Vec<Monitor> {
+        let _dpi = DpiScope::new();
         let mut out: Vec<Monitor> = Vec::new();
         unsafe {
             EnumDisplayMonitors(
@@ -186,6 +247,7 @@ mod platform {
         zone: &Zone,
         gap: u32,
     ) -> Result<(), String> {
+        let dpi = DpiScope::new();
         let hwnd = valid(window)?;
         let monitor = monitors()
             .into_iter()
@@ -197,21 +259,7 @@ mod platform {
                 ShowWindow(hwnd, SW_RESTORE);
             }
         }
-        if unsafe {
-            SetWindowPos(
-                hwnd,
-                std::ptr::null_mut(),
-                x,
-                y,
-                width,
-                height,
-                SWP_NOZORDER | SWP_NOACTIVATE,
-            )
-        } == 0
-        {
-            return Err("Windows could not move the window".into());
-        }
-        Ok(())
+        place_visible(hwnd, (x, y, width, height), dpi.active())
     }
     fn valid(window: &Window) -> Result<HWND, String> {
         let hwnd = window.handle as usize as HWND;
@@ -228,6 +276,7 @@ mod platform {
         Ok(hwnd)
     }
     pub fn place(window: &Window, layout: &str) -> Result<(), String> {
+        let dpi = DpiScope::new();
         let hwnd = valid(window)?;
         let mut info = MONITORINFO {
             cbSize: std::mem::size_of::<MONITORINFO>() as u32,
@@ -255,21 +304,7 @@ mod platform {
                 ShowWindow(hwnd, SW_RESTORE);
             }
         }
-        if unsafe {
-            SetWindowPos(
-                hwnd,
-                std::ptr::null_mut(),
-                x,
-                y,
-                width,
-                height,
-                SWP_NOZORDER | SWP_NOACTIVATE,
-            )
-        } == 0
-        {
-            return Err("Windows could not move the window".into());
-        }
-        Ok(())
+        place_visible(hwnd, (x, y, width, height), dpi.active())
     }
     pub fn restore(window: &Window) -> Result<(), String> {
         let hwnd = valid(window)?;
@@ -352,7 +387,18 @@ mod zone_tests {
             height: 10000,
         };
         assert_eq!(zone_bounds(&m, &left, 0).unwrap(), (-1920, 40, 960, 1040));
-        assert_eq!(zone_bounds(&m, &right, 10).unwrap(), (-955, 45, 950, 1030));
+        let l = zone_bounds(&m, &left, 0).unwrap();
+        let r = zone_bounds(&m, &right, 0).unwrap();
+        assert_eq!(l.0 + l.2, r.0, "zero gap must make neighboring visible zones touch");
+        assert_eq!(zone_bounds(&m, &right, 10).unwrap(), (-955, 40, 955, 1040));
+        assert_eq!(zone_bounds(&m, &left, 10).unwrap(), (-1920, 40, 955, 1040));
+        assert_eq!(zone_bounds(&m, &right, 9).unwrap(), (-956, 40, 956, 1040));
+    }
+    #[test]
+    fn compensates_for_invisible_frame_and_negative_coordinates() {
+        assert_eq!(corrected_bounds((-1920, 40, 960, 1040), (-1928, 40, -952, 1088), (-1920, 40, -960, 1080)), Some((-1928, 40, 976, 1048)));
+        assert_eq!(corrected_bounds((0, 0, 960, 1040), (0, 0, 960, 1040), (0, 0, 960, 1040)), Some((0, 0, 960, 1040)));
+        assert_eq!(corrected_bounds((0, 0, 960, 1040), (0, 0, 960, 1040), (0, 0, 0, 0)), None);
     }
     #[test]
     fn rejects_invalid_or_too_small_zones() {
