@@ -8,7 +8,7 @@ import "./ram-cleanup.css";
 type Tab="overview"|"processes"|"actions";
 export default function RamCleanup(){
  const invoke=useToolInvoke();
- const [tab,setTab]=useState<Tab>("overview");
+ const [tab,visitTab]=useState<Tab>("overview");
  const [snapshot,setSnapshot]=useState<MemorySnapshot|null>(null),[snapshotError,setSnapshotError]=useState("");
  const [processes,setProcesses]=useState<MemoryProcess[]|null>(null),[processError,setProcessError]=useState("");
  const [error,setError]=useState(""),[message,setMessage]=useState(""),[busy,setBusy]=useState(false);
@@ -23,7 +23,7 @@ export default function RamCleanup(){
  const tabs:[Tab,string][]=[["overview","ภาพรวมหน่วยความจำ"],["processes","โปรเซส"],["actions","คำสั่งล้างและระดับผลกระทบ"]];
  return <div className="ram-cleanup">
   <div className="ram-heading"><div><h3>{t("วิเคราะห์หน่วยความจำ")}</h3><p className="hint">{t("ข้อมูลจาก Windows อัปเดตทุก 3 วินาที")}</p></div>{tab!=="actions"&&<span className="ram-readonly">{t("อ่านข้อมูลเท่านั้น")}</span>}</div>
-  <nav className="ram-tabs" aria-label={t("วิเคราะห์หน่วยความจำ")}>{tabs.map(([id,label])=><button key={id} className={tab===id?"is-active":""} aria-current={tab===id?"page":undefined} onClick={()=>setTab(id)}>{t(label)}</button>)}</nav>
+  <nav className="ram-tabs" aria-label={t("วิเคราะห์หน่วยความจำ")}>{tabs.map(([id,label])=><button key={id} className={tab===id?"is-active":""} aria-current={tab===id?"page":undefined} onClick={()=>visitTab(id)}>{t(label)}</button>)}</nav>
   {snapshotError&&<p className="feedback error" role="alert">{snapshotError}</p>}
   {tab==="overview"&&<MemoryOverview snapshot={snapshot}/>}
   {tab==="processes"&&<MemoryProcesses processes={processes} error={processError}/>}

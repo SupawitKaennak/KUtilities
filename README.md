@@ -15,7 +15,7 @@
 
 แตกไฟล์ `KUtilities-windows-x64.zip` แล้วเปิด `kutilities-desktop.exe` โดยเก็บ DLL ไว้ข้างโปรแกรม ต้องใช้ Windows 10/11 แบบ 64 บิตและ Microsoft Edge WebView2 Runtime ดาวน์โหลดโมเดล PaddleOCR, SDXL และเครื่องมือภายนอกได้จากเมนูของโปรแกรม
 
-เลือกเครื่องมือจากหน้าหลักหรือแถบขนาดเล็ก งานที่รองรับทำงานต่อเมื่อปิดหน้าเมนูได้ โดยแสดงสถานะและปุ่มหยุดแยกตามเครื่องมือ ภายในเมนูจะแสดงโปรแกรมที่ต้องใช้และปุ่มดาวน์โหลด/ติดตั้งจากแหล่งทางการ ต้องมี Windows Package Manager (App Installer) สำหรับโปรแกรมส่วนใหญ่ Windows อาจขอสิทธิ์หรือการยืนยันเพิ่มเติม ส่วนไดรเวอร์ NVIDIA ต้องเลือกและติดตั้งผ่าน NVIDIA App ตามรุ่นอุปกรณ์
+เลือกเครื่องมือจากหน้าหลักหรือ Popup Toolbar งานที่รองรับทำงานต่อเมื่อปิดหน้าเมนูได้ โดยแสดงสถานะและปุ่มหยุดแยกตามเครื่องมือ ภายในเมนูจะแสดงโปรแกรมที่ต้องใช้และปุ่มดาวน์โหลด/ติดตั้งจากแหล่งทางการ ต้องมี Windows Package Manager (App Installer) สำหรับโปรแกรมส่วนใหญ่ Windows อาจขอสิทธิ์หรือการยืนยันเพิ่มเติม ส่วนไดรเวอร์ NVIDIA ต้องเลือกและติดตั้งผ่าน NVIDIA App ตามรุ่นอุปกรณ์ ดู [รายการเครื่องมือทั้งหมด](docs/tools.md)
 
 เมื่อย่อหน้าต่าง โปรแกรมจะอยู่ใน system tray คลิกไอคอนเพื่อเปิดกลับ หรือคลิกขวาเพื่อเปิดและออกจากโปรแกรม
 
@@ -26,6 +26,8 @@
 - **Universal File Converter:** ใช้ FFmpeg สำหรับภาพ/เสียง/วิดีโอ และ LibreOffice สำหรับเอกสาร
 - **AI Assistant:** เปิดเมนู AI Assistant เลือก Ollama ในเครื่อง หรือ OpenAI, Gemini และ OpenRouter แล้วใส่ API key เพื่อโหลดรายชื่อโมเดลอัตโนมัติ หรือระบุ model ID เอง ข้อความที่พิมพ์และชื่อเมนูจะถูกส่งเมื่อกดส่ง บริการออนไลน์อาจมีค่าใช้จ่าย API key บันทึกใน Windows Credential Manager ของผู้ใช้ ส่วนบทสนทนาเก็บในหน่วยความจำจนปิดโปรแกรม
 - **Clipboard:** ประวัติคลิปบอร์ดเก็บในเครื่องโดยไม่ได้เข้ารหัส
+
+บริการและโมเดลที่เลือกใช้มีเงื่อนไขของผู้ให้บริการเอง โดย [Gemini API](https://ai.google.dev/gemini-api/terms) มีข้อกำหนดด้านอายุ วัตถุประสงค์ และภูมิภาค โปรดตรวจเงื่อนไขปัจจุบันก่อนใช้งานหรือเผยแพร่
 
 ### พัฒนาและทดสอบ
 
@@ -44,7 +46,7 @@ cd ../..
 ./scripts/package-release.ps1
 ```
 
-แพ็กเกจที่ตรวจสอบแล้วอยู่ใน `target/release` ของรากโปรเจกต์ สคริปต์ใช้ Visual C++ Build Tools พร้อม x64 redistributable และรวมรายการ checksum ภายใน ZIP โดยไม่รวมโมเดล AI หรือข้อมูลส่วนตัว ดู [สถาปัตยกรรม](docs/architecture.md) และรัน `cargo test --workspace --locked` เพื่อทดสอบ Rust
+แพ็กเกจที่ตรวจสอบแล้วอยู่ใน `target/release` ของรากโปรเจกต์ สคริปต์ใช้ Visual C++ Build Tools พร้อม x64 redistributable และรวมรายการ checksum ภายใน ZIP โดยไม่รวมโมเดล AI หรือข้อมูลส่วนตัว ดู [สถาปัตยกรรม](docs/architecture.md) และ [แนวทางพัฒนาและทดสอบ](CONTRIBUTING.md)
 
 GitHub Actions จะทดสอบและ build บน Windows เมื่อ push, เปิด pull request หรือสั่งด้วยตนเอง โดยอ่านเวอร์ชันจาก `[workspace.package]` ใน `Cargo.toml` แล้วซิงก์เวอร์ชันสำหรับ build อัตโนมัติ ดาวน์โหลด `KUtilities-v<version>-Windows-x64` จากหน้า Actions ของ workflow run แล้วแตก ZIP ครั้งเดียวเพื่อเปิดโปรแกรม Workflow ไม่เผยแพร่ GitHub Release โดยอัตโนมัติ หากต้องการซิงก์ไฟล์เวอร์ชันในเครื่องด้วย ให้รัน `node scripts/sync-version.mjs` จากรากโปรเจกต์
 
@@ -64,7 +66,7 @@ KUtilities is a Windows productivity toolkit built with Rust, Tauri 2, React and
 
 Extract `KUtilities-windows-x64.zip` and run `kutilities-desktop.exe`, keeping the DLLs alongside the executable. The app requires 64-bit Windows 10 or 11 and Microsoft Edge WebView2 Runtime. PaddleOCR, SDXL models and external tools can be downloaded from their respective menus.
 
-Choose a tool from the dashboard or wheel. Supported tasks can continue after their menu is closed, with a separate status and stop button for each tool. Menus list required software and offer downloads or installations from official sources. Most installations require Windows Package Manager (App Installer); Windows may ask for additional permissions or confirmation. NVIDIA drivers must be selected and installed through NVIDIA App for the relevant hardware.
+Choose a tool from the dashboard or Popup Toolbar. Supported tasks can continue after their menu is closed, with a separate status and stop button for each tool. Menus list required software and offer downloads or installations from official sources. Most installations require Windows Package Manager (App Installer); Windows may ask for additional permissions or confirmation. NVIDIA drivers must be selected and installed through NVIDIA App for the relevant hardware. See the [complete tool overview](docs/tools.md).
 
 Minimizing the window keeps the app in the system tray. Click its icon to restore the window, or right-click it to open or quit the app.
 
@@ -75,6 +77,8 @@ Minimizing the window keeps the app in the system tray. Click its icon to restor
 - **Universal File Converter:** Uses FFmpeg for images, audio and video, and LibreOffice for documents.
 - **AI Assistant:** Choose local Ollama or OpenAI, Gemini or OpenRouter. Enter an API key to load available models automatically, or enter a model ID manually. Messages and the current menu name are sent when you submit a request; online services may charge fees. API keys are stored in Windows Credential Manager, while conversations remain in memory until the app closes.
 - **Clipboard:** Clipboard history is stored locally without encryption.
+
+Services and models have their own terms. The [Gemini API terms](https://ai.google.dev/gemini-api/terms) include age, purpose and regional restrictions; review the current terms before use or redistribution.
 
 ### Development and testing
 
@@ -93,7 +97,7 @@ cd ../..
 ./scripts/package-release.ps1
 ```
 
-The verified package is written to the root project's `target/release` directory. Packaging uses Visual C++ Build Tools and the x64 redistributable, and includes a checksum manifest in the ZIP. AI models and personal data are excluded. See the [architecture notes](docs/architecture.md), and run `cargo test --workspace --locked` to test the Rust workspace.
+The verified package is written to the root project's `target/release` directory. Packaging uses Visual C++ Build Tools and the x64 redistributable, and includes a checksum manifest in the ZIP. AI models and personal data are excluded. See the [architecture notes](docs/architecture.md) and [development and testing guide](CONTRIBUTING.md).
 
 GitHub Actions tests and builds on Windows for pushes, pull requests and manual runs. It reads the version from `[workspace.package]` in `Cargo.toml` and synchronizes build versions automatically. Download `KUtilities-v<version>-Windows-x64` from the workflow run's Actions page and extract the ZIP once. The workflow does not publish a GitHub Release automatically. To synchronize version files locally, run `node scripts/sync-version.mjs` from the project root.
 

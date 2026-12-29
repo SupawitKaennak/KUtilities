@@ -3,8 +3,8 @@ use serde::Serialize;
 use std::{
     path::{Path, PathBuf},
     sync::{
-        atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering},
         Arc, Mutex,
+        atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering},
     },
 };
 
@@ -70,11 +70,19 @@ impl Scan {
         let scan = Arc::new(Self::default());
         let worker = Arc::clone(&scan);
         std::thread::spawn(move || {
-            let result = worker.walk(&root);
-            *worker.result.lock().unwrap() = Some(result);
-            worker.stage.store(2, Ordering::Release);
+            worker.run_with(|| worker.walk(&root));
         });
         scan
+    }
+    fn run_with(&self, walk: impl FnOnce() -> Result<Tree, String>) {
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(walk))
+            .unwrap_or_else(|_| Err("Disk scan worker terminated unexpectedly".into()));
+        // A poisoned status lock must not leave cancellation waiting forever.
+        *self
+            .result
+            .lock()
+            .unwrap_or_else(|error| error.into_inner()) = Some(result);
+        self.stage.store(2, Ordering::Release);
     }
     pub fn cancel(&self) {
         self.cancelled.store(true, Ordering::Relaxed);
@@ -84,7 +92,7 @@ impl Scan {
         let error = if stage == 2 {
             self.result
                 .lock()
-                .unwrap()
+                .unwrap_or_else(|error| error.into_inner())
                 .as_ref()
                 .and_then(|r| r.as_ref().err().cloned())
         } else {
@@ -203,6 +211,16 @@ impl Scan {
         Ok(Tree { nodes })
     }
     pub fn page(&self, id: usize, offset: usize, limit: usize) -> Result<Page, String> {
+        self.page_with_tiles(id, offset, limit, true)
+    }
+    /// Later table pages can omit the unchanged treemap to reduce IPC payloads.
+    pub fn page_with_tiles(
+        &self,
+        id: usize,
+        offset: usize,
+        limit: usize,
+        include_tiles: bool,
+    ) -> Result<Page, String> {
         if self.stage.load(Ordering::Acquire) != 2 {
             return Err("Scan is still running".into());
         }
@@ -212,7 +230,7 @@ impl Scan {
             .ok_or("Scan result unavailable")?
             .as_ref()
             .map_err(|e| e.clone())?;
-        tree.page(id, offset, limit.min(200))
+        tree.page_with_tiles(id, offset, limit.min(200), include_tiles)
     }
 }
 impl Tree {
@@ -227,7 +245,17 @@ impl Tree {
             directories: n.directories,
         }
     }
+    #[cfg(test)]
     fn page(&self, id: usize, offset: usize, limit: usize) -> Result<Page, String> {
+        self.page_with_tiles(id, offset, limit, true)
+    }
+    fn page_with_tiles(
+        &self,
+        id: usize,
+        offset: usize,
+        limit: usize,
+        include_tiles: bool,
+    ) -> Result<Page, String> {
         let current = self.nodes.get(id).ok_or("Unknown directory")?;
         if !current.directory {
             return Err("Not a directory".into());
@@ -250,20 +278,24 @@ impl Tree {
             .take(limit)
             .map(|id| self.entry(*id))
             .collect();
-        let tiles = current
-            .children
-            .iter()
-            .take(80)
-            .map(|child| Tile {
-                entry: self.entry(*child),
-                children: self.nodes[*child]
-                    .children
-                    .iter()
-                    .take(20)
-                    .map(|id| self.entry(*id))
-                    .collect(),
-            })
-            .collect();
+        let tiles = if include_tiles {
+            current
+                .children
+                .iter()
+                .take(80)
+                .map(|child| Tile {
+                    entry: self.entry(*child),
+                    children: self.nodes[*child]
+                        .children
+                        .iter()
+                        .take(20)
+                        .map(|id| self.entry(*id))
+                        .collect(),
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
         Ok(Page {
             current: self.entry(id),
             path: path.display().to_string(),
@@ -307,6 +339,11 @@ mod tests {
         assert_eq!(first.children[0].size, 7);
         let nested = tree.page(first.children[0].id, 0, 100).unwrap();
         assert_eq!(nested.children[0].name, "large.txt");
+        let without_tiles = tree.page_with_tiles(0, 0, 1, false).unwrap();
+        assert!(without_tiles.tiles.is_empty());
+        assert_eq!(without_tiles.children[0].name, first.children[0].name);
+        assert_eq!(without_tiles.path, first.path);
+        assert!(!first.tiles.is_empty());
         assert_eq!(tree.page(0, 1, 1).unwrap().children[0].size, 3);
         std::fs::remove_dir_all(root).unwrap();
     }
@@ -317,5 +354,17 @@ mod tests {
         let tree = scan.walk(std::env::temp_dir().as_path()).unwrap();
         assert!(scan.progress().cancelled);
         assert_eq!(tree.nodes.len(), 1);
+    }
+    #[test]
+    fn unexpected_worker_failure_finishes_and_is_reported() {
+        let scan = Scan::default();
+        scan.run_with(|| panic!("simulated traversal failure"));
+        let progress = scan.progress();
+        assert_eq!(progress.stage, 2);
+        assert_eq!(
+            progress.error.as_deref(),
+            Some("Disk scan worker terminated unexpectedly")
+        );
+        assert!(scan.page(0, 0, 10).is_err());
     }
 }

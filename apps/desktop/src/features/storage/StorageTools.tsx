@@ -2,11 +2,12 @@ import { sessionCache } from "../../shared/cache/session-cache";
 import { getLanguage } from "../../shared/preferences/preference-store";
 import WindowsCleanup from "./WindowsCleanup";
 import WinfrRecovery from "./WinfrRecovery";
-import {useEffect,useRef,useState} from "react";
+import {useContext,useEffect,useRef,useState} from "react";
 import {ArrowLeft,CheckCircle2,FolderOpen,HardDrive,RefreshCw,RotateCcw,Search,ShieldCheck,Square,Trash2,TriangleAlert} from "lucide-react";
 import { t } from "../../shared/preferences/preference-store";
 import { PreferencesControls } from "../../shared/preferences/preferences";
 import {useToolCall} from "../../shared/runtime/tool-runtime";
+import { WheelModeContext } from "../../shared/runtime/wheel-context";
 import {allSelection,emptySelection,selectionTotals,toggleSelection} from "./cleanup-selection";
 import TempResults,{cleanupError,type TempEntry,type TempFolder} from "./TempResults";
 
@@ -15,10 +16,11 @@ type RecycleItem={id:string;name:string;original_folder:string;size:number|null;
 type RecycleList={items:RecycleItem[];limited:boolean};
 const bytes=(n:number)=>{if(n<1024)return `${n} B`;const i=Math.min(Math.floor(Math.log(n)/Math.log(1024)),4);return `${(n/1024**i).toFixed(1)} ${["B","KB","MB","GB","TB"][i]}`};
 function Header({title,onClose,tool}:{title:string;onClose:()=>void;tool:"clean"|"recovery"}){return <header className="monitor-header"><button className="disk-icon-button" onClick={onClose} aria-label={t("กลับหน้าหลัก")}><ArrowLeft size={19}/></button><div><div className="monitor-eyebrow">KUTILITIES / STORAGE</div><h1>{title}</h1></div><div className="standalone-preferences"><PreferencesControls tool={tool}/></div></header>}
-export function DiskCleanup({onClose,drive}:{onClose:()=>void;drive:string}){
- const [tab,setTab]=useState<"windows"|"temp">("windows");const [windowsRunning,setWindowsRunning]=useState(false);const [tempRunning,setTempRunning]=useState(false);const call=useToolCall();
+export function DiskCleanup({onClose,drive,active=true}:{onClose:()=>void;drive:string;active?:boolean}){
+ const [windowsRunning,setWindowsRunning]=useState(false);const [tempRunning,setTempRunning]=useState(false);const [tab,setTab]=useState<"windows"|"temp">("windows");const call=useToolCall();const keepViews=!!useContext(WheelModeContext);const [visitedTemp,setVisitedTemp]=useState(false);
+ useEffect(()=>{if(tab==="temp")setVisitedTemp(true)},[tab]);
  useEffect(()=>{let alive=true;void call<Snapshot>("cleanup_status").then(v=>{if(alive&&["scanning","deleting"].includes(v.stage)){setTempRunning(true);setTab("temp")}}).catch(()=>{});return()=>{alive=false}},[]);
- return <div className="monitor-screen storage-screen"><Header title="Disk Cleanup" onClose={onClose} tool="clean"/><main className="storage-content"><div className="storage-title"><div><div className="monitor-kicker">KUTILITIES / STORAGE</div><h2>{t("ทำความสะอาดพื้นที่จัดเก็บ")}</h2><p>{t("เลือกหมวดของ Windows หรือดูไฟล์ Temp รายรายการ")}</p></div></div><div className="recovery-tabs" role="tablist" aria-label={t("วิธีทำความสะอาด")}><button role="tab" aria-selected={tab==="windows"} disabled={tempRunning} onClick={()=>setTab("windows")}>Windows Disk Cleanup</button><button role="tab" aria-selected={tab==="temp"} disabled={windowsRunning} onClick={()=>setTab("temp")}>{t("ไฟล์ Temp รายรายการ")}</button></div><div style={{display:tab==="windows"?"block":"none"}}><WindowsCleanup initialDrive={drive} active={tab==="windows"} onRunningChange={setWindowsRunning}/></div>{tab==="temp"&&<TempCleanup drive={drive} onRunningChange={setTempRunning}/>}</main></div>;
+ return <div className="monitor-screen storage-screen"><Header title="Disk Cleanup" onClose={onClose} tool="clean"/><main className="storage-content"><div className="storage-title"><div><div className="monitor-kicker">KUTILITIES / STORAGE</div><h2>{t("ทำความสะอาดพื้นที่จัดเก็บ")}</h2><p>{t("เลือกหมวดของ Windows หรือดูไฟล์ Temp รายรายการ")}</p></div></div><div className="recovery-tabs" role="tablist" aria-label={t("วิธีทำความสะอาด")}><button role="tab" aria-selected={tab==="windows"} disabled={tempRunning} onClick={()=>setTab("windows")}>Windows Disk Cleanup</button><button role="tab" aria-selected={tab==="temp"} disabled={windowsRunning} onClick={()=>setTab("temp")}>{t("ไฟล์ Temp รายรายการ")}</button></div><div style={{display:tab==="windows"?"block":"none"}}><WindowsCleanup initialDrive={drive} active={active&&tab==="windows"} onRunningChange={setWindowsRunning}/></div>{(tab==="temp"||(keepViews&&visitedTemp))&&<div hidden={tab!=="temp"}><TempCleanup drive={drive} onRunningChange={setTempRunning}/></div>}</main></div>;
 }
 function TempCleanup({drive,onRunningChange}:{drive:string;onRunningChange:(v:boolean)=>void}){
  const call=useToolCall();const callRef=useRef(call);callRef.current=call;const [data,setData]=useState<Snapshot|null>(null);const [selection,setSelection]=useState(emptySelection);const [busy,setBusy]=useState(false);const [error,setError]=useState(""),[folderError,setFolderError]=useState("");const [offset,setOffset]=useState(0),[dataOffset,setDataOffset]=useState(0);const sequence=useRef(0),mounted=useRef(true);
@@ -51,7 +53,7 @@ function TempCleanup({drive,onRunningChange}:{drive:string;onRunningChange:(v:bo
  <div className="storage-warning"><TriangleAlert size={16}/><span>{t("ไฟล์และโฟลเดอร์ที่ลบจะถูกลบถาวร ไม่ส่งไป Recycle Bin · Downloads และ Recycle Bin ไม่รวมอยู่ในการสแกน")}</span></div>{error&&<div className="monitor-feedback monitor-feedback-error" role="alert">{error}</div>}</div>
 }
 export function FileRecovery({onClose,drive}:{onClose:()=>void;drive:string}){
- const call=useToolCall();const [tab,setTab]=useState<"bin"|"permanent">("bin");const [winfrRunning,setWinfrRunning]=useState(false);const [data,setData]=useState<RecycleList|null>(()=>sessionCache.get<RecycleList>("File Recovery","recycle")??null);const [fresh,setFresh]=useState(false);const [checkedAt,setCheckedAt]=useState<number|null>(()=>sessionCache.get<number>("File Recovery","checked-at")??null);const [query,setQuery]=useState("");const [driveFilter,setDriveFilter]=useState(!!drive);const [busy,setBusy]=useState(false);const [error,setError]=useState("");const [message,setMessage]=useState("");
+ const call=useToolCall();const [winfrRunning,setWinfrRunning]=useState(false);const [tab,setTab]=useState<"bin"|"permanent">("bin");const [data,setData]=useState<RecycleList|null>(()=>sessionCache.get<RecycleList>("File Recovery","recycle")??null);const [fresh,setFresh]=useState(false);const [checkedAt,setCheckedAt]=useState<number|null>(()=>sessionCache.get<number>("File Recovery","checked-at")??null);const [query,setQuery]=useState("");const [driveFilter,setDriveFilter]=useState(!!drive);const [busy,setBusy]=useState(false);const [error,setError]=useState("");const [message,setMessage]=useState("");
  const load=async()=>{setBusy(true);setFresh(false);setError("");try{const value=await call<RecycleList>("recycle_list"),at=Date.now();setData(value);setCheckedAt(at);setFresh(true);sessionCache.set("File Recovery","recycle",value,10*60*1000);sessionCache.set("File Recovery","checked-at",at,10*60*1000)}catch(e){setError(String(e))}finally{setBusy(false)}};
  useEffect(()=>{void load()},[]);
  useEffect(()=>{if(winfrRunning)setTab("permanent")},[winfrRunning]);

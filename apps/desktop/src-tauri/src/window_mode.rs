@@ -40,6 +40,24 @@ fn set_wheel_shadow(window:&WebviewWindow,enabled:bool){
     #[cfg(target_os="windows")] let _=window.set_shadow(enabled);
     #[cfg(not(target_os="windows"))] let _=(window,enabled);
 }
+
+// Move and resize together so the compact icon is never painted in the
+// enlarged window at the old position between two separate operations.
+fn set_wheel_bounds(window:&WebviewWindow,position:PhysicalPosition<i32>,size:PhysicalSize<u32>)->Result<(),String>{
+    #[cfg(windows)] {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{SetWindowPos,SWP_NOACTIVATE,SWP_NOZORDER};
+        let hwnd=window.hwnd().map_err(|e|e.to_string())?.0 as _;
+        let width=i32::try_from(size.width).map_err(|_|"Window width is too large")?;
+        let height=i32::try_from(size.height).map_err(|_|"Window height is too large")?;
+        let result=unsafe{SetWindowPos(hwnd,std::ptr::null_mut(),position.x,position.y,width,height,SWP_NOACTIVATE|SWP_NOZORDER)};
+        if result==0{return Err(format!("Could not update wheel bounds: {}",std::io::Error::last_os_error()))}
+        Ok(())
+    }
+    #[cfg(not(windows))] {
+        window.set_size(size).map_err(|e|e.to_string())?;
+        window.set_position(position).map_err(|e|e.to_string())
+    }
+}
 fn wheel_position(pos:PhysicalPosition<i32>,old_size:PhysicalSize<u32>,area:PhysicalPosition<i32>,bounds:PhysicalSize<u32>,size:i64)->PhysicalPosition<i32>{
     let left=area.x as i64;let top=area.y as i64;
     let x=(pos.x as i64+old_size.width as i64/2-size/2).clamp(left,(left+bounds.width as i64-size).max(left));
@@ -131,10 +149,7 @@ pub fn window_display_mode(
             } else {
                 (width, height)
             };
-            window
-                .set_size(LogicalSize::new(width, height))
-                .map_err(|e| e.to_string())?;
-            if let Some(monitor) = monitor {
+            let destination = if let Some(monitor) = monitor {
                 let area = monitor.work_area();
                 let max_x = (area.position.x as i64 + area.size.width as i64
                     - (width * scale).ceil() as i64)
@@ -144,10 +159,9 @@ pub fn window_display_mode(
                     .max(area.position.y as i64);
                 let x = (pos.x as i64).clamp(area.position.x as i64, max_x) as i32;
                 let y = (pos.y as i64).clamp(area.position.y as i64, max_y) as i32;
-                window
-                    .set_position(PhysicalPosition::new(x, y))
-                    .map_err(|e| e.to_string())?;
-            }
+                PhysicalPosition::new(x, y)
+            } else { pos };
+            set_wheel_bounds(&window,destination,PhysicalSize::new((width*scale).ceil() as u32,(height*scale).ceil() as u32))?;
             window
                 .set_always_on_top(pinned)
                 .map_err(|e| e.to_string())?;
@@ -161,8 +175,7 @@ pub fn window_display_mode(
             let size=600.0_f64.min((area.size.width as f64/scale-4.0).max(72.0)).min((area.size.height as f64/scale-4.0).max(72.0));
             let physical=(size*scale).round() as i64;
             let destination=wheel_position(pos,old_size,area.position,area.size,physical);
-            window.set_size(LogicalSize::new(size,size)).map_err(|e|e.to_string())?;
-            window.set_position(destination).map_err(|e|e.to_string())?;
+            set_wheel_bounds(&window,destination,PhysicalSize::new(physical as u32,physical as u32))?;
             let expanded=window.outer_position().map_err(|e|e.to_string())?;
             saved.wheel_anchor=Some(WheelAnchor{collapsed:pos,expanded});
             saved.wheel_open=true;

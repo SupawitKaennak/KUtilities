@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { stopToolWith, stoppedTool } from "../src/shared/background/background-actions.ts";
+import { stopAllWith, stopToolWith, stoppedTool } from "../src/shared/background/background-actions.ts";
+import { allStopTargets } from "../src/shared/contracts/tool-definitions.ts";
 
 test("stopping disk sends only the disk deactivation and notifies only disk",async()=>{
  const calls=[],events=[];
@@ -39,4 +40,23 @@ test("stopping NVIDIA setup and Process Manager uses separate targets",async()=>
  await stopToolWith(async(_,args)=>calls.push(args.tool),"monitor",()=>{});
  await stopToolWith(async(_,args)=>calls.push(args.tool),"process",()=>{});
  assert.deepEqual(calls,["gpu-driver","monitor"]);
+});
+test("a failed automation stop does not prevent other background tasks from stopping",async()=>{
+ const calls=[],events=[];
+ await assert.rejects(stopAllWith(async(command,args)=>{calls.push([command,args?.tool]);if(command==="stop_automation")throw new Error("automation failed")},tool=>events.push(tool)),/automation failed/);
+ assert.equal(calls[0][0],"stop_automation");
+ assert.deepEqual(calls.slice(1).map(([,tool])=>tool).sort(),[...allStopTargets].sort());
+ assert.deepEqual(events,[]);
+});
+test("successful shutdown reports completion after every target stopped",async()=>{
+ const calls=[],events=[];
+ await stopAllWith(async(command,args)=>calls.push([command,args?.tool]),tool=>events.push(tool));
+ assert.equal(calls.length,1+allStopTargets.length);assert.deepEqual(events,["all"]);
+});
+test("a pending automation stop does not delay requests to other targets",async()=>{
+ let release;const pending=new Promise(resolve=>{release=resolve});const calls=[];
+ const stop=stopAllWith(async(command,args)=>{calls.push([command,args?.tool]);if(command==="stop_automation")await pending},()=>{});
+ await Promise.resolve();
+ assert.deepEqual(calls.slice(1).map(([,tool])=>tool).sort(),[...allStopTargets].sort());
+ release();await stop;
 });

@@ -21,6 +21,10 @@ import { type ToolId } from "../shared/background/background-status";
 import { Command } from "lucide-react";
 import { tools } from "./tool-catalog";
 import { type ToolbarSection } from "./toolbar-groups";
+import type { ToolbarGroup } from "./toolbar-groups";
+import { WheelGroupHistory } from "./navigation-history";
+import { WheelModeContext } from "../shared/runtime/wheel-context";
+import { waitForWheelPaint, waitForWheelViewport } from "./window/wheel-paint";
 
 const roadmap: Partial<Record<ToolId, string[]>> = {
   clicker:["ตั้งช่วงเวลาและหยุดการคลิกอัตโนมัติ"],
@@ -46,6 +50,9 @@ export default function App() {
   const [barMode, setBarMode] = useState<"vertical" | "horizontal" | null>(null);
   const [wheelExpanded,setWheelExpanded]=useState(false);
   const [wheelClosing,setWheelClosing]=useState(false);
+  const [wheelResizing,setWheelResizing]=useState(false);
+  const [wheelGroup,setWheelGroup]=useState<ToolbarGroup|null>(null);
+  const wheelGroups=useRef(new WheelGroupHistory<ToolbarGroup>());
   const barRef = useRef<"vertical" | "horizontal" | null>(null);
   const tooltip=useToolbarTooltip(barMode==="vertical");
   const [pinned, setPinned] = useState(false);
@@ -71,7 +78,8 @@ export default function App() {
     transitionRef.current = true; setTransitioning(true);
     try {
       // Unmount the old tool while its gate is still closed, then mount the next one.
-      flushSync(() => { activeRef.current = null; setActive(null); });
+      const returningToWheel=!!previous&&!next&&!exitRequested.current&&!!barRef.current;
+      flushSync(() => { if(returningToWheel)setWheelResizing(true);activeRef.current = null; setActive(null); });
       toolGate.end(true);
       if (exitRequested.current) {
         // Finish outstanding native calls before final cleanup so they cannot
@@ -85,28 +93,41 @@ export default function App() {
         return;
       }
       if (next) { activeRef.current = next; setActive(next); setError(""); }
-      else if (previous && barRef.current && isTauri())
-        await withTimeout(rawInvoke("window_display_mode", {mode:barRef.current,pinned:pinnedRef.current,itemCount:tools.length}), 5000);
+      else if (previous && barRef.current) {
+        if(isTauri()){
+          await waitForWheelPaint();
+          const viewport={width:window.innerWidth,height:window.innerHeight};
+          await withTimeout(rawInvoke("window_display_mode", {mode:barRef.current,pinned:pinnedRef.current,itemCount:tools.length}), 5000);
+          await withTimeout(rawInvoke("window_display_mode", {mode:"wheel_open",pinned:pinnedRef.current,itemCount:tools.length}), 5000);
+          await waitForWheelViewport(viewport);
+        }
+        flushSync(()=>{setWheelExpanded(true);setWheelResizing(false)});
+      }
     } catch (e) {
       exitRequested.current = false; setError(t("หยุดเครื่องมือไม่สำเร็จ: {0}", String(e)));
     } finally {
-      toolGate.end(); transitionRef.current = false; setTransitioning(false);
+      toolGate.end(); transitionRef.current = false; setTransitioning(false);setWheelResizing(false);
       if (exitRequested.current && !exit) void navigate(null, true);
     }
   };
-  const open = (id: ToolId) => { setStorageDrive(""); setSection(undefined); void navigate(id); };
+  const setRouteContext=(drive:string,nextSection:ToolbarSection|undefined)=>{setStorageDrive(drive);setSection(nextSection)};
+  const clearOtherGroup=(id:ToolId)=>{if(barRef.current&&wheelGroup!==id){wheelGroups.current.clear();setWheelGroup(null)}};
+  const open = (id: ToolId) => { if(transitionRef.current)return;clearOtherGroup(id);setRouteContext("",undefined);void navigate(id); };
+  const openStorage=(id:"clean"|"recovery",drive:string)=>{if(transitionRef.current)return;clearOtherGroup(id);setRouteContext(drive,undefined);void navigate(id)};
+  const back = () => {if(transitionRef.current||barBusyRef.current)return;setError("");void navigate(null)};
+  const closePopup=back;
   const changeBar = async (mode: "vertical" | "horizontal" | null) => {
     if (barBusyRef.current || transitionRef.current || activeRef.current) return;
     barBusyRef.current=true; setBarBusy(true); setError("");tooltip.hide();
     try {
       if (isTauri()) await rawInvoke("window_display_mode", {mode:mode ?? "normal",pinned:pinnedRef.current,itemCount:tools.length});
       setWheelExpanded(false);
+      wheelGroups.current.clear();setWheelGroup(null);
       barRef.current=mode; setBarMode(mode);
     } catch (e) { setError(t("เปลี่ยนขนาดหน้าต่างไม่สำเร็จ: {0}",String(e))); }
     finally { barBusyRef.current=false; setBarBusy(false); }
   };
   const openFromBar = async (id: ToolId, selectedSection?:ToolbarSection) => {
-    setStorageDrive("");
     if (barBusyRef.current || transitionRef.current) return;
     if (id==="ocr" && selectedSection==="ocr-overlay") {
       tooltip.hide();setError("");
@@ -117,7 +138,7 @@ export default function App() {
     }
     barBusyRef.current=true; setBarBusy(true); setError("");tooltip.hide();
     try {
-      setSection(selectedSection);
+      clearOtherGroup(id);setRouteContext("",selectedSection);
       if (isTauri()) await rawInvoke("window_display_mode", {mode:"popup",pinned:pinnedRef.current,itemCount:tools.length,popupWide:tools.find(tool=>tool.id===id)?.popup!=="standard",anchorMode:barRef.current});
       setWheelExpanded(false);
       await navigate(id);
@@ -127,14 +148,23 @@ export default function App() {
   };
   const toggleWheel = async () => {
     if(barBusyRef.current||transitionRef.current||!barRef.current||activeRef.current)return;
+    if(wheelExpanded&&wheelGroup){setWheelGroup(wheelGroups.current.back());return;}
     barBusyRef.current=true;setBarBusy(true);setError("");tooltip.hide();
     const next=!wheelExpanded;
     try {
       if(!next){setWheelClosing(true);if(!window.matchMedia("(prefers-reduced-motion: reduce)").matches)await new Promise(resolve=>setTimeout(resolve,280));}
-      if(isTauri())await rawInvoke("window_display_mode",{mode:next?"wheel_open":"horizontal",pinned:pinnedRef.current,itemCount:tools.length});
-      setWheelExpanded(next);
+      if(isTauri()){
+        if(next){
+          flushSync(()=>setWheelResizing(true));
+          await waitForWheelPaint();
+        }
+        const viewport={width:window.innerWidth,height:window.innerHeight};
+        await rawInvoke("window_display_mode",{mode:next?"wheel_open":"horizontal",pinned:pinnedRef.current,itemCount:tools.length});
+        await waitForWheelViewport(viewport);
+      }
+      flushSync(()=>{setWheelExpanded(next);setWheelResizing(false)});
     } catch(e){setError(t("เปลี่ยนขนาดหน้าต่างไม่สำเร็จ: {0}",String(e)));}
-    finally{setWheelClosing(false);barBusyRef.current=false;setBarBusy(false);}
+    finally{setWheelResizing(false);setWheelClosing(false);barBusyRef.current=false;setBarBusy(false);}
   };
   const togglePin = async () => {
     if (barBusyRef.current || transitionRef.current) return;
@@ -153,9 +183,9 @@ export default function App() {
     return()=>{disposed=true;remove?.();};
   }, []);
   useEffect(() => {
-    const onKey = (event: KeyboardEvent) => { if(event.key!=="Escape")return;if(activeRef.current)void navigate(null);else if(wheelExpanded)void toggleWheel(); };
+    const onKey = (event: KeyboardEvent) => { if(event.key!=="Escape"||event.defaultPrevented)return;if(activeRef.current)back();else if(wheelExpanded)void toggleWheel(); };
     window.addEventListener("keydown", onKey); return () => window.removeEventListener("keydown", onKey);
-  }, [wheelExpanded]);
+  }, [wheelExpanded,wheelGroup]);
   useEffect(() => {
     if (!isTauri()) return;
     let disposed=false;let remove:undefined|(()=>void);
@@ -181,16 +211,16 @@ export default function App() {
     if(!(target instanceof Element)||target.closest("button, input, select, textarea, a"))return;
     event.preventDefault();void getCurrentWindow().startDragging().catch(e=>setError(t("ลากหน้าต่างไม่สำเร็จ: {0}",String(e))));
   };
-  if (barMode && !active) return <MiniToolbar expanded={wheelExpanded} closing={wheelClosing} barBusy={barBusy} transitioning={transitioning} pinned={pinned} error={error} setError={setError} onOpenFromBar={openFromBar} onChangeBar={changeBar} onToggleWheel={toggleWheel} onTogglePin={togglePin} onExit={()=>{tooltip.hide();void navigate(null,true)}} onDragBar={dragBar} tooltip={tooltip} background={background}/>;
+  if (barMode && !active) return <MiniToolbar expanded={wheelExpanded} group={wheelGroup} setGroup={group=>setWheelGroup(wheelGroups.current.select(group))} closing={wheelClosing} resizing={wheelResizing} barBusy={barBusy} transitioning={transitioning} pinned={pinned} error={error} setError={setError} onOpenFromBar={openFromBar} onChangeBar={changeBar} onToggleWheel={toggleWheel} onTogglePin={togglePin} onExit={()=>{tooltip.hide();void navigate(null,true)}} onDragBar={dragBar} tooltip={tooltip} background={background}/>;
   return <main className={`min-h-screen bg-[#0b0b0b] text-[#f4f4f4] ${barMode?"mini-popup":""}`}>
     <HomeDashboard transitioning={transitioning} barBusy={barBusy} onOpen={open} onChangeBar={changeBar} background={background}/>
     {activeStop}
     {!selected && error && <div className="feedback error" role="alert">{error}</div>}
-    {selected && <ToolDialog selected={selected} active={active} onClose={()=>void navigate(null)} onDragPopup={dragPopup}>
+    {selected && <ToolDialog selected={selected} active={active} onClose={closePopup} onBack={barMode?back:undefined} onDragPopup={dragPopup}>
       <div className="pt-5">
-        <ToolContent id={selected.id} drive={storageDrive} section={section} onClose={()=>void navigate(null)} onOpen={open} onStorage={(tool,drive)=>{setStorageDrive(drive);void navigate(tool)}}/>
-        {!selected.ready && <div className="planned"><div className="planned-icon"><Command size={23}/></div><h3 className="mt-4 font-semibold">{t("กำลังวางแผนพัฒนา")}</h3><p className="mt-2 text-sm leading-relaxed text-zinc-500">{t("ฟีเจอร์นี้ยังไม่พร้อมใช้งาน")}</p><ul className="mt-4 space-y-2 text-sm text-zinc-400">{roadmap[selected.id]?.map(item => <li key={item}>• {t(item)}</li>)}</ul></div>}
         {error && <p className="feedback error" role="alert">{error}</p>}
+        <WheelModeContext.Provider value={!!barMode}><ToolContent id={selected.id} drive={storageDrive} section={section} onClose={back} onOpen={open} onStorage={openStorage}/></WheelModeContext.Provider>
+        {!selected.ready && <div className="planned"><div className="planned-icon"><Command size={23}/></div><h3 className="mt-4 font-semibold">{t("กำลังวางแผนพัฒนา")}</h3><p className="mt-2 text-sm leading-relaxed text-zinc-500">{t("ฟีเจอร์นี้ยังไม่พร้อมใช้งาน")}</p><ul className="mt-4 space-y-2 text-sm text-zinc-400">{roadmap[selected.id]?.map(item => <li key={item}>• {t(item)}</li>)}</ul></div>}
       </div></ToolDialog>}
   </main>;
 }
