@@ -32,7 +32,7 @@ pub(crate) fn background_status(
     let mut activities: Vec<String> = Vec::new();
     match automation.status().mode {
         "clicking" => activities.push("Auto Clicker".into()),
-        "recording" => activities.push("Mouse Recorder".into()),
+        "recording" => activities.push("Mouse Pattern".into()),
         "playing" => activities.push("Macro".into()),
         _ => {}
     }

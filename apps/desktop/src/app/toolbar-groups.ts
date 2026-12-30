@@ -5,7 +5,7 @@ export type ToolbarItem = { id: ToolbarSection; label: string; icon: LucideIcon 
 export const toolbarGroups: Record<ToolbarGroup, readonly ToolbarItem[]> = {
   files: [{id:"disk",label:"Disk Analyzer",icon:HardDrive},{id:"clean",label:"Disk Cleanup",icon:Trash2},{id:"recovery",label:"File Recovery",icon:RotateCcw}],
   network: [{id:"diagnostics",label:"ตรวจสอบเครือข่าย",icon:Wifi},{id:"firewall",label:"Firewall",icon:Shield}],
-  macro: [{id:"keyboard",label:"Keyboard Patterns",icon:Keyboard},{id:"mouse",label:"Mouse Recorder",icon:MousePointer2},{id:"auto-clicker",label:"Auto Clicker",icon:Mouse}],
+  macro: [{id:"keyboard",label:"Keyboard Patterns",icon:Keyboard},{id:"mouse",label:"Mouse Pattern",icon:MousePointer2},{id:"auto-clicker",label:"Auto Clicker",icon:Mouse}],
   ocr: [{id:"ocr-image",label:"แปลภาพ",icon:ImagePlus},{id:"ocr-overlay",label:"แปลทับหน้าจอ",icon:ScanText}],
 };
 export function isToolbarGroup(id:string):id is ToolbarGroup { return Object.prototype.hasOwnProperty.call(toolbarGroups,id); }

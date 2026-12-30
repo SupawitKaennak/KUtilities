@@ -264,3 +264,44 @@ fn listener_receives_messages_and_releases() {
     handle.join().unwrap();
     assert_eq!(actions, vec![0, 1]);
 }
+
+#[test]
+fn mouse_shortcuts_validate_conflicts_and_are_not_recorded() {
+    let keys = MacroShortcutKeys { record: Shortcut {key: 1, modifiers: 0}, play: Shortcut {key: 5, modifiers: 2} };
+    assert!(keys.validate().is_ok());
+    assert!(!Shortcut {key: 5, modifiers: 0}.valid_keyboard());
+    let binding = PatternBinding { shortcut: Shortcut {key: 5, modifiers: 0}, pattern: KeyPattern { keys: vec![65], delay_ms: 0, hold_ms: 10, ..Default::default() } };
+    assert!(validate_pattern_bindings(&[binding], &keys.as_bytes()).is_err());
+    let mut options = RecordingOptions { keys: vec![], mouse_left:true, mouse_right:true, mouse_middle:true, mouse_move:true };
+    exclude_mouse_shortcuts(&mut options, keys);
+    assert!(!options.mouse_left && options.mouse_right && options.mouse_middle && options.mouse_move);
+}
+#[cfg(windows)]
+#[test]
+fn mouse_hook_listener_dispatches_and_can_be_released() {
+    if std::env::var_os("KUTILITIES_TEST_MOUSE_HOOK").is_none() { return; }
+    use windows_sys::Win32::UI::WindowsAndMessaging::{PostThreadMessageW, WM_QUIT};
+    let (tx, rx) = std::sync::mpsc::channel();
+    let (id, handle) = start_listener([Shortcut{key:5,modifiers:0},Shortcut{key:6,modifiers:2}], move |action| { let _ = tx.send(action); }).unwrap();
+    assert_ne!(unsafe { PostThreadMessageW(id, mouse_hook::MOUSE_SHORTCUT_MESSAGE, 2, 0) }, 0);
+    assert_eq!(rx.recv_timeout(std::time::Duration::from_secs(2)).unwrap(), 1);
+    assert_ne!(unsafe { PostThreadMessageW(id, WM_QUIT, 0, 0) }, 0);
+    handle.join().unwrap();
+}
+
+#[cfg(windows)]
+#[test]
+fn clicker_rejects_shortcuts_used_by_mouse_and_keyboard_patterns() {
+    let state=MacroHotkeys::default();
+    let binding=PatternBinding {shortcut:Shortcut{key:5,modifiers:0},pattern:KeyPattern{keys:vec![65],delay_ms:0,hold_ms:10,..Default::default()}};
+    *state.patterns.lock().unwrap()=Some(PatternListener{id:0,bindings:vec![binding],handle:std::thread::spawn(||{})});
+    assert!(state.validate_clicker_shortcut(Shortcut{key:5,modifiers:2}).is_err());
+    assert!(state.validate_clicker_shortcut(Shortcut{key:65,modifiers:2}).is_err());
+    assert!(state.validate_clicker_shortcut(Shortcut{key:6,modifiers:0}).is_ok());
+    state.patterns.lock().unwrap().take().unwrap().handle.join().unwrap();
+    let keys=MacroShortcutKeys{record:Shortcut{key:5,modifiers:0},play:Shortcut{key:120,modifiers:0}};
+    *state.listener.lock().unwrap()=Some(Listener{id:0,keys,handle:std::thread::spawn(||{})});
+    assert!(state.validate_clicker_shortcut(Shortcut{key:5,modifiers:0}).is_err());
+    assert!(state.validate_clicker_shortcut(Shortcut{key:6,modifiers:0}).is_ok());
+    state.listener.lock().unwrap().take().unwrap().handle.join().unwrap();
+}

@@ -12,6 +12,9 @@ pub struct ClickerSettings {
     button: String,
 }
 impl ClickerSettings {
+    pub(crate) fn shortcut(&self) -> crate::macro_hotkeys::Shortcut {
+        crate::macro_hotkeys::Shortcut { key: self.key, modifiers: self.modifiers }
+    }
     fn validate(&self) -> Result<(), String> {
         if !(crate::macro_hotkeys::Shortcut { key: self.key, modifiers: self.modifiers }).valid()
             || !(1..=60_000).contains(&self.interval_ms)
@@ -31,52 +34,23 @@ pub struct ClickerHotkey {
     settings: Arc<Mutex<Option<ClickerSettings>>>,
 }
 #[cfg(windows)]
-fn register_listener<F: FnMut() + Send + 'static>(
-    key: u32,
-    modifiers: u32,
-    mut on_hotkey: F,
-) -> Result<(u32, std::thread::JoinHandle<()>), String> {
-    use windows_sys::Win32::{
-        System::Threading::GetCurrentThreadId,
-        UI::{
-            Input::KeyboardAndMouse::{RegisterHotKey, UnregisterHotKey, MOD_NOREPEAT},
-            WindowsAndMessaging::{GetMessageW, MSG, WM_HOTKEY},
-        },
-    };
-    let (tx, rx) = std::sync::mpsc::sync_channel(1);
-    let handle = std::thread::spawn(move || unsafe {
-        if RegisterHotKey(std::ptr::null_mut(), 2, modifiers | MOD_NOREPEAT, key) == 0 {
-            let _ = tx.send(Err(
-                "ปุ่มลัดนี้ถูกใช้งานอยู่ หรือ Windows ไม่อนุญาต กรุณาเลือกปุ่มอื่น".to_string()
-            ));
-            return;
-        }
-        if tx.send(Ok(GetCurrentThreadId())).is_err() {
-            UnregisterHotKey(std::ptr::null_mut(), 2);
-            return;
-        }
-        let mut message = MSG::default();
-        while GetMessageW(&mut message, std::ptr::null_mut(), 0, 0) > 0 {
-            if message.message == WM_HOTKEY && message.wParam == 2 {
-                on_hotkey();
-            }
-        }
-        UnregisterHotKey(std::ptr::null_mut(), 2);
-    });
-    let id = rx
-        .recv_timeout(std::time::Duration::from_secs(3))
-        .map_err(|e| e.to_string())??;
-    Ok((id, handle))
+fn register_listener<F: FnMut() + Send + 'static>(key:u32,modifiers:u32,mut on_hotkey:F) -> Result<(u32,std::thread::JoinHandle<()>),String> {
+    crate::macro_hotkeys::start_shortcut_listener(vec![crate::macro_hotkeys::Shortcut {key,modifiers}], move |_| on_hotkey())
 }
 #[cfg(windows)]
 #[tauri::command]
 pub fn configure_clicker_hotkey(
     settings: ClickerSettings,
     state: tauri::State<'_, ClickerHotkey>,
+    macros: tauri::State<'_, crate::macro_hotkeys::MacroHotkeys>,
+    keyboard: tauri::State<'_, crate::keyboard_hotkeys::KeyboardHotkeys>,
     automation: tauri::State<'_, Arc<Automation>>,
 ) -> Result<(), String> {
     use windows_sys::Win32::UI::WindowsAndMessaging::{PostThreadMessageW, WM_QUIT};
     settings.validate()?;
+    let _guard = macros.lock_shortcut_config()?;
+    macros.validate_clicker_shortcut(settings.shortcut())?;
+    keyboard.validate_clicker_shortcut(settings.shortcut())?;
     let mut current = state.thread.lock().map_err(|e| e.to_string())?;
     if current
         .as_ref()
@@ -157,6 +131,8 @@ pub fn disable_clicker_hotkey(state: tauri::State<'_, ClickerHotkey>) -> Result<
 pub fn configure_clicker_hotkey(
     settings: ClickerSettings,
     _state: tauri::State<'_, ClickerHotkey>,
+    _macros: tauri::State<'_, crate::macro_hotkeys::MacroHotkeys>,
+    _keyboard: tauri::State<'_, crate::keyboard_hotkeys::KeyboardHotkeys>,
     _automation: tauri::State<'_, Arc<Automation>>,
 ) -> Result<(), String> {
     settings.validate()?;
@@ -187,7 +163,7 @@ mod tests {
             let _ = tx.send(());
         })
         .unwrap();
-        assert_ne!(unsafe { PostThreadMessageW(id, WM_HOTKEY, 2, 0) }, 0);
+        assert_ne!(unsafe { PostThreadMessageW(id, WM_HOTKEY, 1, 0) }, 0);
         let result = rx.recv_timeout(std::time::Duration::from_secs(2));
         unsafe {
             PostThreadMessageW(id, WM_QUIT, 0, 0);
@@ -210,12 +186,26 @@ mod tests {
         assert_ne!(unsafe { PostThreadMessageW(id, WM_QUIT, 0, 0) }, 0);
         handle.join().unwrap();
     }
+    #[cfg(windows)]
+    #[test]
+    fn mouse_clicker_listener_dispatches_without_injecting_input() {
+        if std::env::var_os("KUTILITIES_TEST_MOUSE_HOOK").is_none() { return; }
+        use windows_sys::Win32::UI::WindowsAndMessaging::{PostThreadMessageW, WM_APP, WM_QUIT};
+        let (tx, rx) = std::sync::mpsc::channel();
+        let (id, handle) = register_listener(5, 0, move || { let _ = tx.send(()); }).unwrap();
+        assert_ne!(unsafe { PostThreadMessageW(id, WM_APP + 0x47, 1, 0) }, 0);
+        assert!(rx.recv_timeout(std::time::Duration::from_secs(2)).is_ok());
+        assert_ne!(unsafe { PostThreadMessageW(id, WM_QUIT, 0, 0) }, 0);
+        handle.join().unwrap();
+    }
     #[test]
     fn validates_shortcuts_and_click_settings() {
         let mut s = settings();
         assert!(s.validate().is_ok());
         s.key = 119;
         assert!(s.validate().is_ok());
+        for key in [1, 2, 4, 5, 6] { s.key = key; assert!(s.validate().is_ok()); }
+        s.key = 3; assert!(s.validate().is_err());
         s.key = 96; assert!(s.validate().is_ok());
         s.key = 38; assert!(s.validate().is_ok());
         s.key = 135; assert!(s.validate().is_ok());
