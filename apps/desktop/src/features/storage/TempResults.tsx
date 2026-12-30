@@ -1,4 +1,4 @@
-import { Folder, Trash2 } from "lucide-react";
+import { Folder } from "lucide-react";
 import { t } from "../../shared/preferences/preference-store";
 import { isSelected, type Selection } from "./cleanup-selection";
 
@@ -14,10 +14,10 @@ export function cleanupError(value:string,kind:"file"|"folder"){
  if(value==="File identity unavailable; scan again")return t("ตรวจสอบตัวตนไฟล์ไม่ได้ กรุณาสแกนใหม่");
  return value;
 }
-type Props={entries:TempEntry[];selection:Selection;disabled:boolean;onToggle:(id:number,size:number)=>void;onDeleteFolder:(folder:TempFolder)=>void;formatBytes:(n:number)=>string};
-export default function TempResults({entries,selection,disabled,onToggle,onDeleteFolder,formatBytes}:Props){
+type Props={entries:TempEntry[];selection:Selection;folderSelection:Selection;disabled:boolean;onToggle:(kind:"file"|"folder",id:number,size:number)=>void;formatBytes:(n:number)=>string};
+export default function TempResults({entries,selection,folderSelection,disabled,onToggle,formatBytes}:Props){
  return <div className="storage-list">{entries.map(entry=>entry.kind==="folder"?
-  <div className="storage-row temp-folder-row" key={`folder:${entry.id}`}><span className="storage-file-icon"><Folder size={16}/></span><div className="storage-row-main"><strong title={entry.path}>{entry.path.split(/[\\/]/).pop()||entry.path}</strong><small title={entry.path}>{entry.path}</small><small>{t("ไฟล์ที่สแกนพบ {0} รายการ",entry.files)} · {formatBytes(entry.size)}</small>{entry.error&&<small className="storage-row-error">{cleanupError(entry.error,"folder")}</small>}</div>{entry.status==="ready"?<button className="secondary" disabled={disabled} onClick={()=>onDeleteFolder(entry)} aria-label={t("ลบโฟลเดอร์ {0}",entry.path)}><Trash2 size={14}/>{t("ลบโฟลเดอร์")}</button>:<span className={`storage-badge ${entry.status}`}>{entry.status==="deleted"?t("ลบแล้ว"):t("ข้าม")}</span>}</div>:
-  <label className="storage-row" key={`file:${entry.id}`}><input type="checkbox" checked={entry.status==="ready"&&isSelected(selection,entry.id)} disabled={disabled||entry.status!=="ready"} onChange={()=>onToggle(entry.id,entry.size)}/><div className="storage-row-main"><strong title={entry.path}>{entry.path.split(/[\\/]/).pop()||entry.path}</strong><small title={entry.path}>{entry.path}</small>{entry.error&&<small className="storage-row-error">{cleanupError(entry.error,"file")}</small>}</div><span>{formatBytes(entry.size)}</span><span className={`storage-badge ${entry.status}`}>{entry.status==="deleted"?t("ลบแล้ว"):entry.status==="skipped"?t("ข้าม"):t("พร้อม")}</span></label>
+  <label className="storage-row temp-folder-row" key={`folder:${entry.id}`}><input type="checkbox" checked={entry.status==="ready"&&isSelected(folderSelection,entry.id)} disabled={disabled||entry.status!=="ready"} onChange={()=>onToggle("folder",entry.id,entry.size)}/><span className="storage-file-icon"><Folder size={16}/></span><div className="storage-row-main"><strong title={entry.path}>{entry.path.split(/[\\/]/).pop()||entry.path}</strong><small title={entry.path}>{entry.path}</small><small>{t("ไฟล์ที่สแกนพบ {0} รายการ",entry.files)} · {formatBytes(entry.size)}</small>{entry.error&&<small className="storage-row-error">{cleanupError(entry.error,"folder")}</small>}</div><span className={`storage-badge ${entry.status}`}>{entry.status==="deleted"?t("ลบแล้ว"):entry.status==="skipped"?t("ข้าม"):t("พร้อม")}</span></label>:
+  <label className="storage-row" key={`file:${entry.id}`}><input type="checkbox" checked={entry.status==="ready"&&isSelected(selection,entry.id)} disabled={disabled||entry.status!=="ready"} onChange={()=>onToggle("file",entry.id,entry.size)}/><div className="storage-row-main"><strong title={entry.path}>{entry.path.split(/[\\/]/).pop()||entry.path}</strong><small title={entry.path}>{entry.path}</small>{entry.error&&<small className="storage-row-error">{cleanupError(entry.error,"file")}</small>}</div><span>{formatBytes(entry.size)}</span><span className={`storage-badge ${entry.status}`}>{entry.status==="deleted"?t("ลบแล้ว"):entry.status==="skipped"?t("ข้าม"):t("พร้อม")}</span></label>
  )}</div>;
 }

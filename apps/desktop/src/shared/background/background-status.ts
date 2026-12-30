@@ -15,7 +15,7 @@ export function toolActivity(state:BackgroundState, tool:ToolId):ToolActivity|nu
   }
   if(tool==="launcher"&&state.launcher)shortcuts.push("Launcher");
   if(running.length){
-    const kind=tool!=="macro"?"running":running.includes("Mouse Recorder")?"recording":running.includes("Macro")?"playing":"clicking";
+    const kind=tool!=="macro"?"running":running.includes("Mouse Pattern")?"recording":running.includes("Macro")?"playing":"clicking";
     return {kind,details:[...new Set([...running,...shortcuts])]};
   }
   if(shortcuts.length)return {kind:"shortcut",details:shortcuts};

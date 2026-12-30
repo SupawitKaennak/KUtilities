@@ -13,7 +13,7 @@ function filesIn(folder) {
   });
 }
 
-test("shared code and features do not depend directly on other features", () => {
+test("features and shared code respect the application and feature boundaries", () => {
   const violations = [];
   for (const file of filesIn(sourceRoot)) {
     const relative = path.relative(sourceRoot, file).replaceAll("\\", "/");
@@ -21,14 +21,19 @@ test("shared code and features do not depend directly on other features", () => 
     const isShared = relative.startsWith("shared/");
     if (!owner && !isShared) continue;
     const source = ts.createSourceFile(file, fs.readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true);
-    for (const statement of source.statements) {
-      if (!(ts.isImportDeclaration(statement) || ts.isExportDeclaration(statement)) || !statement.moduleSpecifier || !ts.isStringLiteral(statement.moduleSpecifier)) continue;
-      const specifier = statement.moduleSpecifier.text;
-      if (!specifier.startsWith(".")) continue;
+    const checkSpecifier = (specifier) => {
+      if (!specifier.startsWith(".")) return;
       const target = path.relative(sourceRoot, path.resolve(path.dirname(file), specifier)).replaceAll("\\", "/");
       const importedFeature = target.match(/^features\/([^/]+)\//)?.[1];
       if (importedFeature && (isShared || owner !== importedFeature)) violations.push(`${relative} -> ${target}`);
-    }
+      if (target.startsWith("app/")) violations.push(`${relative} -> ${target}`);
+    };
+    const visit = (node) => {
+      if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) checkSpecifier(node.moduleSpecifier.text);
+      if (ts.isCallExpression(node) && (node.expression.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(node.expression) && node.expression.text === "require")) && node.arguments.length === 1 && ts.isStringLiteral(node.arguments[0])) checkSpecifier(node.arguments[0].text);
+      ts.forEachChild(node, visit);
+    };
+    visit(source);
   }
   assert.deepEqual(violations, []);
 });

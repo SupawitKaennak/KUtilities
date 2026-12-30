@@ -1,0 +1,2 @@
+.admin-permission-notice{display:flex;align-items:flex-start;gap:11px;border:1px solid var(--admin-notice-border);border-radius:10px;background:var(--admin-notice-bg);color:var(--admin-notice-text);padding:13px 15px;margin:12px 0;line-height:1.55;font-size:13px}
+.admin-permission-notice>svg{flex:none;margin-top:1px}.admin-permission-notice strong{display:block;font-size:13px}.admin-permission-notice p{margin:5px 0 0;color:inherit}

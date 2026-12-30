@@ -80,8 +80,12 @@ try {
         Assert-X64Pe $src
         Copy-Item -LiteralPath $src -Destination (Join-Path $package $name)
     }
-    foreach ($name in @('README.md','LICENSE','THIRD_PARTY_NOTICES.md','THIRD_PARTY_DEPENDENCIES.md')) {
+    foreach ($name in @('README.md','CONTRIBUTING.md','LICENSE','THIRD_PARTY_NOTICES.md','THIRD_PARTY_DEPENDENCIES.md')) {
         Copy-Item -LiteralPath (Join-Path $repo $name) -Destination (Join-Path $package $name)
+    }
+    New-Item -ItemType Directory -Path (Join-Path $package 'docs') | Out-Null
+    foreach ($name in @('architecture.md','tools.md')) {
+        Copy-Item -LiteralPath (Join-Path (Join-Path $repo 'docs') $name) -Destination (Join-Path (Join-Path $package 'docs') $name)
     }
     New-Item -ItemType Directory -Path (Join-Path $package 'licenses') | Out-Null
     Copy-Item -LiteralPath (Join-Path $repo 'licenses\DIRECTML-NOTICE.txt') -Destination (Join-Path $package 'licenses\DIRECTML-NOTICE.txt')

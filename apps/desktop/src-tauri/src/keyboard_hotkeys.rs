@@ -8,7 +8,7 @@ use std::sync::{Arc,Mutex};
 pub struct KeyboardSettings {run:Shortcut,stop:Shortcut,patterns:Vec<KeyPattern>,repeats:u32,delay_ms:u64}
 impl KeyboardSettings {
  fn validate(&self,macros:&MacroHotkeys)->Result<(),String>{
-  if !self.run.valid()||!self.stop.valid()||self.run==self.stop||!(1..=100).contains(&self.repeats)||self.delay_ms>60_000{return Err("ปุ่มลัดหรือจำนวนรอบไม่ถูกต้อง".into())}
+  if !self.run.valid_keyboard()||!self.stop.valid_keyboard()||self.run==self.stop||!(1..=100).contains(&self.repeats)||self.delay_ms>60_000{return Err("ปุ่มลัดหรือจำนวนรอบไม่ถูกต้อง".into())}
   if !self.patterns.is_empty(){Automation::validate_key_patterns(&self.patterns)?;let mut reserved=vec![self.run.key as u8,self.stop.key as u8];if let Some(keys)=macros.active_keys()?{reserved.extend([keys.record.key as u8,keys.play.key as u8]);}reserved.extend(macros.pattern_keys()?);if self.patterns.iter().any(|p|p.keys.iter().any(|k|reserved.contains(k))){return Err("Pattern มีปุ่มเดียวกับปุ่มลัด กรุณาเปลี่ยนปุ่ม".into())}}
   Ok(())
  }
@@ -21,6 +21,15 @@ pub struct KeyboardHotkeys {
  #[cfg(windows)] settings:Arc<Mutex<Option<KeyboardSettings>>>,
 }
 impl KeyboardHotkeys {
+ pub(crate) fn validate_clicker_shortcut(&self,shortcut:Shortcut)->Result<(),String>{
+  #[cfg(windows)] {
+   if self.active_keys()?.contains(&(shortcut.key as u8)) {return Err("ปุ่มลัด Auto Clicker ซ้ำกับ Keyboard Macro กรุณาเลือกปุ่มอื่น".into())}
+   let settings=self.settings.lock().map_err(|e|e.to_string())?;
+   if settings.as_ref().is_some_and(|cfg|cfg.patterns.iter().any(|p|p.keys.contains(&(shortcut.key as u8)))){return Err("ปุ่มลัด Auto Clicker ซ้ำกับปุ่มใน Keyboard Macro กรุณาเลือกปุ่มอื่น".into())}
+  }
+  #[cfg(not(windows))] let _=shortcut;
+  Ok(())
+ }
  pub fn active_keys(&self)->Result<Vec<u8>,String>{#[cfg(windows)]{return self.listener.lock().map(|v|v.as_ref().map(|l|vec![l.run.key as u8,l.stop.key as u8]).unwrap_or_default()).map_err(|e|e.to_string())}#[cfg(not(windows))]{Ok(Vec::new())}}
  pub fn enabled(&self)->Result<bool,String>{#[cfg(windows)]{return self.listener.lock().map(|v|v.is_some()).map_err(|e|e.to_string())}#[cfg(not(windows))]{Ok(false)}}
  pub fn disable(&self)->Result<(),String>{
@@ -49,8 +58,13 @@ fn start(settings:&KeyboardSettings,shared:Arc<Mutex<Option<KeyboardSettings>>>,
  let id=rx.recv_timeout(std::time::Duration::from_secs(3)).map_err(|e|e.to_string())??;Ok(Listener{id,run,stop,handle})
 }
 #[tauri::command]
-pub fn configure_keyboard_hotkeys(settings:KeyboardSettings,state:tauri::State<'_,KeyboardHotkeys>,macros:tauri::State<'_,MacroHotkeys>,automation:tauri::State<'_,Arc<Automation>>)->Result<(),String>{
+pub fn configure_keyboard_hotkeys(settings:KeyboardSettings,state:tauri::State<'_,KeyboardHotkeys>,macros:tauri::State<'_,MacroHotkeys>,clicker:tauri::State<'_,crate::clicker_hotkey::ClickerHotkey>,automation:tauri::State<'_,Arc<Automation>>)->Result<(),String>{
+ let _guard=macros.lock_shortcut_config()?;
  settings.validate(&macros)?;
+ if let Some(active)=clicker.active_settings()? {
+  let key=active.shortcut().key;
+  if settings.run.key==key||settings.stop.key==key||settings.patterns.iter().any(|p|p.keys.contains(&(key as u8))) {return Err("Keyboard Macro ซ้ำกับปุ่มลัด Auto Clicker กรุณาเลือกปุ่มอื่น".into())}
+ }
  if automation.status().mode!="idle"{return Err("กรุณาหยุดการทำงานก่อนแก้ไขปุ่มลัด".into())}
  #[cfg(windows)]{
   let mut slot=state.listener.lock().map_err(|e|e.to_string())?;

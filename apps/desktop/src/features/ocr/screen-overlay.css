@@ -1,0 +1,9 @@
+html.ocr-overlay-document,html.ocr-overlay-document body,html.ocr-overlay-document #root{width:100%;height:100%;margin:0;overflow:hidden;background:transparent!important}
+.ocr-select-screen{position:fixed;inset:0;cursor:crosshair;background:#0005;user-select:none;touch-action:none}
+.ocr-select-hint{position:absolute;z-index:2;top:16px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:14px;padding:9px 12px;border:1px solid #555;border-radius:10px;background:#191919ed;color:#fff;font:13px system-ui,sans-serif;white-space:nowrap}
+.ocr-select-hint button,.ocr-overlay-controls button{border:1px solid #666;border-radius:6px;background:#333;color:#fff;padding:5px 9px;cursor:pointer}
+.ocr-select-error{position:absolute;top:65px;left:50%;transform:translateX(-50%);padding:8px;border-radius:8px;background:#333;color:#fff;font:12px system-ui,sans-serif}
+.ocr-select-rect{position:absolute;pointer-events:none;border:2px solid #fff;background:#ffffff20;box-shadow:0 0 0 9999px #0004}
+.ocr-screen-image{position:fixed;inset:0;width:100%;height:100%;object-fit:fill;pointer-events:none}
+.ocr-overlay-controls{position:fixed;inset:2px;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px;border:1px solid #626262;border-radius:9px;background:#171717ee;color:#f8f8f8;font:11px system-ui,sans-serif;box-shadow:0 3px 9px #0008}
+.ocr-overlay-controls span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ocr-overlay-controls div{display:flex;align-items:center;gap:5px;flex:none}.ocr-overlay-controls button{font:11px system-ui,sans-serif;white-space:nowrap}.ocr-overlay-controls button:last-child{font-size:18px;line-height:16px;padding:3px 7px}

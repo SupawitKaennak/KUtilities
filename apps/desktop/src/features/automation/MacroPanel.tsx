@@ -1,4 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { stoppedTool } from "../../shared/background/background-actions";
 import { Keyboard, MousePointer2, Save, FolderOpen } from "lucide-react";
 import { t } from "../../shared/preferences/preference-store";
 import { useToolCall } from "../../shared/runtime/tool-runtime";
@@ -6,8 +8,11 @@ import { projectMousePath, type MousePathPoint } from "./mouse-path";
 import { compilePatterns, isShortcut, loadPatterns, newPattern, patternMetadata, type Pattern, type SavedPattern, type Shortcut } from "./pattern-model";
 import { useAutoHotkey } from "./use-auto-hotkey";
 import { ShortcutRow } from "./ShortcutRow";
+import { isMouseShortcut } from "./shortcut-keys";
 import PatternEditor from "./PatternEditor";
 import ClickerPanel from "./ClickerPanel";
+import InputTester from "./InputTester";
+import { loadSavedClickerSettings } from "./clicker-settings";
 type RecordOptions={keys:number[];mouseLeft:boolean;mouseRight:boolean;mouseMiddle:boolean;mouseMove:boolean};
 type Status={mode:string;completed:number;revision:number;events:number;error:string|null};
 type MouseKeys={record:Shortcut;play:Shortcut};
@@ -27,6 +32,10 @@ export default function MacroPanel({initialSection="keyboard"}:{initialSection?:
  const mouseSection=useRef<HTMLElement>(null),clickerSection=useRef<HTMLDivElement>(null);
  useEffect(()=>{if(initialSection==="keyboard")return;const timer=setTimeout(()=>{(initialSection==="mouse"?mouseSection.current:clickerSection.current)?.scrollIntoView({block:"start",behavior:"smooth"})},100);return()=>clearTimeout(timer)},[initialSection]);
  const call=useToolCall(),callRef=useRef(call);callRef.current=call;
+ const [testing,setTesting]=useState(false);
+ const clickerActive=useRef(false),testerMounted=useRef(true),restoreAfterTest=useRef<{actions:{command:string;args:Record<string,unknown>}[];ready:Promise<unknown>}|null>(null);
+ const trackClicker=useCallback((active:boolean)=>{clickerActive.current=active},[]);
+ useEffect(()=>{testerMounted.current=true;const stopped=(event:Event)=>{if(stoppedTool(event,"macro"))restoreAfterTest.current=null};window.addEventListener("kutilities-background-stopped",stopped);return()=>{testerMounted.current=false;window.removeEventListener("kutilities-background-stopped",stopped);const saved=restoreAfterTest.current;restoreAfterTest.current=null;if(saved)void (async()=>{try{await saved.ready}catch{}for(const action of saved.actions){try{await invoke(action.command,action.args)}catch(error){console.error("Failed to restore shortcut after input test",error)}}})()}},[]);
  const [patterns,setPatterns]=useState<Pattern[]>(loadPatterns),[mouseKeys,setMouseKeys]=useState<MouseKeys>(()=>loadKeys("kutilities-macro-shortcuts",mouseDefaults));
  const [keyboardRepeats,setKeyboardRepeats]=useState(()=>localStorage.getItem("kutilities-keyboard-repeats")??"1"),[keyboardDelay,setKeyboardDelay]=useState(()=>localStorage.getItem("kutilities-keyboard-delay")??"1000");
  const [mouseRepeats,setMouseRepeats]=useState(()=>localStorage.getItem("kutilities-macro-repeats")??"1"),[mouseDelay,setMouseDelay]=useState(()=>localStorage.getItem("kutilities-macro-delay")??"1000");
@@ -37,11 +46,23 @@ export default function MacroPanel({initialSection="keyboard"}:{initialSection?:
  const reserved=[...Object.values(mouseKeys).map(v=>v.key),...patterns.flatMap(p=>p.shortcut?[p.shortcut.key]:[])];
  let patternError="";try{compilePatterns(patterns,reserved)}catch(e){patternError=String(e)}
  const kr=integer(keyboardRepeats,1,100),kd=integer(keyboardDelay,0,60000),mr=integer(mouseRepeats,1,100),md=integer(mouseDelay,0,60000);
+ const mouseShortcutUsed=Object.values(mouseKeys).some(v=>isMouseShortcut(v.key))||patterns.some(p=>p.shortcut&&isMouseShortcut(p.shortcut.key));
  const mouseValidation=Object.values(mouseKeys).some(v=>!isShortcut(v))||new Set(Object.values(mouseKeys).map(v=>`${v.key}:${v.modifiers}`)).size!==2||mr===null||md===null?t("ตรวจสอบปุ่มลัด จำนวนรอบ และช่วงพัก"):"";
- const mouseAuto=useAutoHotkey("configure_macro_hotkeys","disable_macro_hotkeys",{keys:mouseKeys,params:{options,repeats:mr??1,delayMs:md??0}},mouseValidation,idle);
+ const mouseAuto=useAutoHotkey("configure_macro_hotkeys","disable_macro_hotkeys",{keys:mouseKeys,params:{options,repeats:mr??1,delayMs:md??0}},testing?t("ปุ่มลัดหยุดชั่วคราวระหว่างทดสอบ"):mouseValidation,idle);
  let bindings:{shortcut:Shortcut;pattern:ReturnType<typeof compilePatterns>[number]}[]=[],bindingsError="";try{bindings=patterns.flatMap(p=>p.shortcut&&p.keys.length?[{shortcut:p.shortcut,pattern:compilePatterns([p],reserved)[0]}]:[]);if(bindings.some(b=>!isShortcut(b.shortcut))||new Set(bindings.map(b=>`${b.shortcut.key}:${b.shortcut.modifiers}`)).size!==bindings.length)throw new Error(t("ปุ่มลัด Pattern ต้องไม่ซ้ำกัน"))}catch(e){bindingsError=String(e)}
  const patternValidation=bindingsError||(kr===null||kd===null?t("ตรวจสอบจำนวนรอบและช่วงพัก Keyboard"):"");
- const patternAuto=useAutoHotkey("configure_pattern_shortcuts","disable_pattern_shortcuts",{bindings,repeats:kr??1,delayMs:kd??0},patternValidation,idle);
+ const patternAuto=useAutoHotkey("configure_pattern_shortcuts","disable_pattern_shortcuts",{bindings,repeats:kr??1,delayMs:kd??0},testing?t("ปุ่มลัดหยุดชั่วคราวระหว่างทดสอบ"):patternValidation,idle);
+ const changeTesting=async(next:boolean)=>{
+  if(!next){restoreAfterTest.current=null;setTesting(false);return;}
+  const actions:{command:string;args:Record<string,unknown>}[]=[];
+  if(mouseAuto.active)actions.push({command:"configure_macro_hotkeys",args:{keys:mouseKeys,params:{options,repeats:mr??1,delayMs:md??0}}});
+  if(patternAuto.active&&bindings.length)actions.push({command:"configure_pattern_shortcuts",args:{bindings,repeats:kr??1,delayMs:kd??0}});
+  const clicker=clickerActive.current?loadSavedClickerSettings():null;if(clicker)actions.push({command:"configure_clicker_hotkey",args:{settings:clicker}});
+  setBusy(true);setError("");
+  const ready=Promise.all(["disable_macro_hotkeys","disable_pattern_shortcuts","disable_keyboard_hotkeys","disable_clicker_hotkey"].map(command=>callRef.current(command)));
+  restoreAfterTest.current={actions,ready};
+  try{await ready;if(testerMounted.current)setTesting(true)}catch(e){if(testerMounted.current){restoreAfterTest.current=null;setError(String(e))}}finally{if(testerMounted.current)setBusy(false)}
+ };
  const perform=async(fn:()=>Promise<void>)=>{setBusy(true);setMessage("");setError("");try{await fn()}catch(e){setError(String(e))}finally{setBusy(false)}};
  const saveKeyboard=()=>perform(async()=>{const data=compilePatterns(patterns,reserved).map((p,i)=>({...p,...patternMetadata(patterns[i]),shortcut:patterns[i].shortcut}));const path=await callRef.current<string|null>("choose_path",{kind:"json-save"});if(path){await callRef.current("save_keyboard_patterns",{path,patterns:data});setMessage(t("บันทึก Keyboard JSON แล้ว"))}});
  const loadKeyboard=()=>perform(async()=>{const path=await callRef.current<string|null>("choose_path",{kind:"json-open"});if(path){const data=await callRef.current<SavedPattern[]>("load_keyboard_patterns",{path});setPatterns(data.map(v=>({...newPattern(),...patternMetadata(v),keys:v.keys,delay:String(v.delayMs),hold:String(v.holdMs),shortcut:v.shortcut,holdFirst:v.holdFirst??false,steps:v.steps?.map(step=>({delay:String(step.delayMs),hold:String(step.holdMs)}))??[]})));setMessage(t("โหลด Keyboard JSON แล้ว"))}});
@@ -49,10 +70,11 @@ export default function MacroPanel({initialSection="keyboard"}:{initialSection?:
  const loadMouse=()=>perform(async()=>{const path=await callRef.current<string|null>("choose_path",{kind:"json-open"});if(path){await callRef.current("load_macro",{path});setStatus(await callRef.current<Status>("automation_status"));setMessage(t("โหลด Mouse JSON แล้ว"))}});
  const mouse=(name:keyof MouseKeys,label:string)=><ShortcutRow label={label} value={mouseKeys[name]} disabled={disabled} onChange={v=>setMouseKeys({...mouseKeys,[name]:v})}/>;
  const statusText=status.mode==="recording"?t("กำลังบันทึก"):status.mode==="playing"?t("กำลังเล่น"):status.mode==="clicking"?t("กำลังคลิก"):t("พร้อมใช้งาน");
- return <div className="macro-panel"><PatternEditor patterns={patterns} onChange={setPatterns} disabled={disabled} reserved={reserved}/>
+ return <div className="macro-panel"><InputTester active={testing} disabled={disabled} onChange={next=>void changeTesting(next)}/><PatternEditor patterns={patterns} onChange={setPatterns} disabled={disabled} reserved={reserved}/>
  <div className="macro-group macro-config-columns"><section><h3><Keyboard size={16}/> Keyboard</h3><label>{t("เล่นซ้ำ (1–100)")}<input className="field" type="number" value={keyboardRepeats} disabled={disabled} onChange={e=>setKeyboardRepeats(e.target.value)}/></label><label>{t("พักระหว่างรอบ (0–60,000 ms)")}<input className="field" type="number" value={keyboardDelay} disabled={disabled} onChange={e=>setKeyboardDelay(e.target.value)}/></label></section><section><h3>Keyboard JSON</h3><div className="macro-json"><button className="secondary" disabled={disabled||!!patternError} onClick={saveKeyboard}><Save size={14}/>{t("บันทึก JSON")}</button><button className="secondary" disabled={disabled} onClick={loadKeyboard}><FolderOpen size={14}/>{t("โหลด JSON")}</button></div><p className="hint" role={patternValidation||patternAuto.error?"alert":undefined}>{patternError||patternValidation||patternAuto.error||(bindings.length?(patternAuto.active?t("ตั้งค่าอัตโนมัติแล้ว"):t("กำลังตั้งค่าปุ่มลัด")):t("ตั้งปุ่มลัดในแต่ละ Pattern เพื่อใช้งาน"))}</p></section></div>
- <section ref={mouseSection} className="macro-group macro-mouse-group"><div className="macro-section-head"><div><h3><MousePointer2 size={16}/> Mouse Recorder</h3><p>{t("เลือกปุ่มและการเคลื่อนที่สำหรับบันทึกเมาส์")}</p></div></div><MouseMap options={options} onChange={setOptions} disabled={disabled} points={mousePath}/>
- <div className="macro-config-columns"><section><h3>Mouse</h3><label>{t("เล่นซ้ำ (1–100)")}<input className="field" type="number" value={mouseRepeats} disabled={disabled} onChange={e=>setMouseRepeats(e.target.value)}/></label><label>{t("พักระหว่างรอบ (0–60,000 ms)")}<input className="field" type="number" value={mouseDelay} disabled={disabled} onChange={e=>setMouseDelay(e.target.value)}/></label><div className="macro-json"><button className="secondary" disabled={disabled||!status.events} onClick={saveMouse}><Save size={14}/>{t("บันทึก JSON")}</button><button className="secondary" disabled={disabled} onClick={loadMouse}><FolderOpen size={14}/>{t("โหลด JSON")}</button></div><p className="hint">{t("สถานะ: ")}{statusText} · {status.mode==="recording"?status.completed:status.events} {t("เหตุการณ์")}</p></section><section><h3>{t("ปุ่มลัด Mouse")}</h3>{mouse("record",t("บันทึก / หยุด"))}{mouse("play",t("เล่น / หยุด"))}<p className="hint">{mouseAuto.error||(mouseAuto.active?t("ตั้งค่าอัตโนมัติแล้ว"):t("กำลังตั้งค่าปุ่มลัด"))}</p></section></div>
- <div ref={clickerSection} className="macro-playback"><div className="macro-section-head"><div><h3>Auto Clicker</h3><p>{t("คลิกอัตโนมัติด้วยปุ่มลัด")}</p></div></div><ClickerPanel/></div></section>
+ {mouseShortcutUsed&&<p className="hint">{t("ปุ่มเมาส์ที่ตั้งเป็นปุ่มลัดยังทำงานตามปกติ · ปุ่มซ้าย ขวา หรือกลางที่ใช้เป็นปุ่มลัด Mouse จะไม่ถูกบันทึก · แนะนำปุ่มข้าง X1/X2")}</p>}
+ <section ref={mouseSection} className="macro-group macro-mouse-group"><div className="macro-section-head"><div><h3><MousePointer2 size={16}/> Mouse Pattern</h3><p>{t("เลือกปุ่มและการเคลื่อนที่สำหรับบันทึกเมาส์")}</p></div></div><MouseMap options={options} onChange={setOptions} disabled={disabled} points={mousePath}/>
+ <div className="macro-config-columns"><section><h3>Mouse Pattern</h3><label>{t("เล่นซ้ำ (1–100)")}<input className="field" type="number" value={mouseRepeats} disabled={disabled} onChange={e=>setMouseRepeats(e.target.value)}/></label><label>{t("พักระหว่างรอบ (0–60,000 ms)")}<input className="field" type="number" value={mouseDelay} disabled={disabled} onChange={e=>setMouseDelay(e.target.value)}/></label><div className="macro-json"><button className="secondary" disabled={disabled||!status.events} onClick={saveMouse}><Save size={14}/>{t("บันทึก JSON")}</button><button className="secondary" disabled={disabled} onClick={loadMouse}><FolderOpen size={14}/>{t("โหลด JSON")}</button></div><p className="hint">{t("สถานะ: ")}{statusText} · {status.mode==="recording"?status.completed:status.events} {t("เหตุการณ์")}</p></section><section><h3>{t("ปุ่มลัด Mouse Pattern")}</h3>{mouse("record",t("บันทึก / หยุด"))}{mouse("play",t("เล่น / หยุด"))}<p className="hint">{mouseAuto.error||(mouseAuto.active?t("ตั้งค่าอัตโนมัติแล้ว"):t("กำลังตั้งค่าปุ่มลัด"))}</p></section></div>
+ <div ref={clickerSection} className="macro-playback"><div className="macro-section-head"><div><h3>Auto Clicker</h3><p>{t("คลิกอัตโนมัติด้วยปุ่มลัด")}</p></div></div><ClickerPanel testing={testing} onActiveChange={trackClicker}/></div></section>
  {message&&<p className="feedback success">{message}</p>}{error&&<p className="feedback error" role="alert">{error}</p>}{status.error&&<p className="feedback error" role="alert">{status.error}</p>}</div>;
 }

@@ -16,7 +16,9 @@ impl DiskManager {
         retired.push(scan);
         Ok(())
     }
-    pub(crate) fn cancel_all(&self) -> Result<Vec<std::sync::Arc<kutilities_file_tools::disk::Scan>>, String> {
+    pub(crate) fn cancel_all(
+        &self,
+    ) -> Result<Vec<std::sync::Arc<kutilities_file_tools::disk::Scan>>, String> {
         use std::sync::atomic::Ordering;
         self.next.fetch_add(1, Ordering::Relaxed);
         let mut current = self.current.lock().map_err(|e| e.to_string())?;
@@ -31,12 +33,21 @@ impl DiskManager {
         Ok(scans)
     }
     pub(crate) fn is_running(&self) -> Result<bool, String> {
-        Ok(self.current.lock().map_err(|e|e.to_string())?.as_ref().is_some_and(|(_,scan)|scan.progress().stage != 2))
+        Ok(self
+            .current
+            .lock()
+            .map_err(|e| e.to_string())?
+            .as_ref()
+            .is_some_and(|(_, scan)| scan.progress().stage != 2))
     }
     #[cfg(test)]
-    pub(crate) fn set_test_scan(&self,scan:std::sync::Arc<kutilities_file_tools::disk::Scan>) { *self.current.lock().unwrap()=Some((1,scan)); }
+    pub(crate) fn set_test_scan(&self, scan: std::sync::Arc<kutilities_file_tools::disk::Scan>) {
+        *self.current.lock().unwrap() = Some((1, scan));
+    }
     #[cfg(test)]
-    pub(crate) fn has_current(&self)->bool { self.current.lock().unwrap().is_some() }
+    pub(crate) fn has_current(&self) -> bool {
+        self.current.lock().unwrap().is_some()
+    }
     fn get(&self, id: u64) -> Result<std::sync::Arc<kutilities_file_tools::disk::Scan>, String> {
         let state = self.current.lock().map_err(|e| e.to_string())?;
         state
@@ -85,12 +96,22 @@ pub(crate) async fn start_disk_scan(
     Ok(id)
 }
 #[derive(serde::Serialize)]
-pub(crate) struct CurrentDiskScan { id: u64, path: String }
+pub(crate) struct CurrentDiskScan {
+    id: u64,
+    path: String,
+}
 #[tauri::command]
-pub(crate) fn current_disk_scan(state: tauri::State<'_, DiskManager>) -> Result<Option<CurrentDiskScan>, String> {
+pub(crate) fn current_disk_scan(
+    state: tauri::State<'_, DiskManager>,
+) -> Result<Option<CurrentDiskScan>, String> {
     let current = state.current.lock().map_err(|e| e.to_string())?;
     let path = state.path.lock().map_err(|e| e.to_string())?;
-    Ok(current.as_ref().and_then(|(id, _)| path.as_ref().map(|path| CurrentDiskScan { id: *id, path: path.clone() })))
+    Ok(current.as_ref().and_then(|(id, _)| {
+        path.as_ref().map(|path| CurrentDiskScan {
+            id: *id,
+            path: path.clone(),
+        })
+    }))
 }
 #[tauri::command]
 pub(crate) fn disk_scan_progress(
@@ -104,17 +125,26 @@ pub(crate) fn disk_scan_page(
     id: u64,
     node: usize,
     offset: usize,
+    include_tiles: Option<bool>,
     state: tauri::State<'_, DiskManager>,
 ) -> Result<kutilities_file_tools::disk::Page, String> {
-    state.get(id)?.page(node, offset, 100)
+    state
+        .get(id)?
+        .page_with_tiles(node, offset, 100, include_tiles.unwrap_or(true))
 }
 #[tauri::command]
-pub(crate) fn cancel_disk_scan(id: u64, state: tauri::State<'_, DiskManager>) -> Result<(), String> {
+pub(crate) fn cancel_disk_scan(
+    id: u64,
+    state: tauri::State<'_, DiskManager>,
+) -> Result<(), String> {
     state.get(id)?.cancel();
     Ok(())
 }
 #[tauri::command]
-pub(crate) fn release_disk_scan(id: u64, state: tauri::State<'_, DiskManager>) -> Result<(), String> {
+pub(crate) fn release_disk_scan(
+    id: u64,
+    state: tauri::State<'_, DiskManager>,
+) -> Result<(), String> {
     let mut current = state.current.lock().map_err(|e| e.to_string())?;
     if current.as_ref().is_some_and(|(active, _)| *active == id) {
         if let Some((_, scan)) = current.take() {

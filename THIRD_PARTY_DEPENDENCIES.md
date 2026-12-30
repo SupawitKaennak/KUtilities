@@ -772,46 +772,6 @@ Generated from Cargo.lock and apps/desktop/package-lock.json. This includes buil
 | vite | 6.4.6 | MIT | https://www.npmjs.com/package/vite/v/6.4.6 |
 | yallist | 3.1.1 | ISC | https://www.npmjs.com/package/yallist/v/3.1.1 |
 
-## SDXL Python runtime (installed snapshot)
+## Optional installed runtimes
 
-Versions may vary when users install or update the runtime. Consult each installed distribution for complete license and notice texts.
-
-| Package | Version | License metadata | Upstream |
-| --- | --- | --- | --- |
-| Jinja2 | 3.1.6 | see upstream | https://pypi.org/project/Jinja2/3.1.6/ |
-| MarkupSafe | 3.0.3 | BSD-3-Clause | https://pypi.org/project/MarkupSafe/3.0.3/ |
-| PyYAML | 6.0.5 | MIT | https://pypi.org/project/PyYAML/6.0.5/ |
-| accelerate | 1.12.0 | Apache | https://pypi.org/project/accelerate/1.12.0/ |
-| anyio | 4.16.0 | MIT | https://pypi.org/project/anyio/4.16.0/ |
-| certifi | 2026.11.20 | MPL-2.0 | https://pypi.org/project/certifi/2026.11.20/ |
-| charset-normalizer | 3.5.3 | MIT | https://pypi.org/project/charset-normalizer/3.5.3/ |
-| colorama | 0.4.6 | see upstream | https://pypi.org/project/colorama/0.4.6/ |
-| diffusers | 0.36.0 | Apache 2.0 License | https://pypi.org/project/diffusers/0.36.0/ |
-| filelock | 4.6.1 | MIT | https://pypi.org/project/filelock/4.6.1/ |
-| fsspec | 2026.9.0 | BSD-3-Clause | https://pypi.org/project/fsspec/2026.9.0/ |
-| h11 | 0.16.0 | MIT | https://pypi.org/project/h11/0.16.0/ |
-| httpcore | 1.0.9 | BSD-3-Clause | https://pypi.org/project/httpcore/1.0.9/ |
-| httpx | 0.29.0 | BSD-3-Clause | https://pypi.org/project/httpx/0.29.0/ |
-| huggingface_hub | 0.36.2 | Apache | https://pypi.org/project/huggingface_hub/0.36.2/ |
-| idna | 3.22 | BSD-3-Clause | https://pypi.org/project/idna/3.22/ |
-| importlib_metadata | 10.2.0 | Apache-2.0 | https://pypi.org/project/importlib_metadata/10.2.0/ |
-| lazy-importer | 0.1.0 | Apache-2.0 | https://pypi.org/project/lazy-importer/0.1.0/ |
-| mpmath | 1.3.0 | BSD | https://pypi.org/project/mpmath/1.3.0/ |
-| networkx | 3.7 | BSD-3-Clause | https://pypi.org/project/networkx/3.7/ |
-| numpy | 2.5.5 | BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0 | https://pypi.org/project/numpy/2.5.5/ |
-| packaging | 26.4 | Apache-2.0 OR BSD-2-Clause | https://pypi.org/project/packaging/26.4/ |
-| pillow | 13.0.0 | MIT-CMU | https://pypi.org/project/pillow/13.0.0/ |
-| pip | 26.0.1 | MIT | https://pypi.org/project/pip/26.0.1/ |
-| psutil | 7.2.2 | BSD-3-Clause | https://pypi.org/project/psutil/7.2.2/ |
-| regex | 2026.12.19 | Apache-2.0 AND CNRI-Python | https://pypi.org/project/regex/2026.12.19/ |
-| requests | 2.34.2 | Apache-2.0 | https://pypi.org/project/requests/2.34.2/ |
-| safetensors | 0.8.0 | see upstream | https://pypi.org/project/safetensors/0.8.0/ |
-| setuptools | 78.1.0 | see upstream | https://pypi.org/project/setuptools/78.1.0/ |
-| sympy | 1.14.0 | BSD | https://pypi.org/project/sympy/1.14.0/ |
-| tokenizers | 0.22.2 | see upstream | https://pypi.org/project/tokenizers/0.22.2/ |
-| torch | 2.11.0+cu128 | BSD-3-Clause | https://pypi.org/project/torch/2.11.0+cu128/ |
-| tqdm | 4.70.2 | MPL-2.0 AND MIT | https://pypi.org/project/tqdm/4.70.2/ |
-| transformers | 4.57.6 | Apache 2.0 License | https://pypi.org/project/transformers/4.57.6/ |
-| typing_extensions | 4.16.0 | PSF-2.0 | https://pypi.org/project/typing_extensions/4.16.0/ |
-| urllib3 | 2.8.1 | MIT | https://pypi.org/project/urllib3/2.8.1/ |
-| zipp | 4.1.2 | MIT | https://pypi.org/project/zipp/4.1.2/ |
+Python packages, downloaded models and separately installed applications are not part of either lockfile. Their installed versions and license texts must be inspected in the target installation. See [third-party notices](THIRD_PARTY_NOTICES.md).

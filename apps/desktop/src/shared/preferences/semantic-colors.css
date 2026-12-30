@@ -55,3 +55,7 @@ html[data-theme="light"] .perf-live i{background:#27874a;box-shadow:0 0 6px #278
 html[data-theme="light"]{--status-available:#257343;--status-missing:#725629}
 
 :root{--status-danger:#f39797}html[data-theme="light"]{--status-danger:#a52d3d}
+
+/* Permission warnings remain visible in both neutral themes. */
+:root{--admin-notice-bg:#3c2e17;--admin-notice-border:#bd8c35;--admin-notice-text:#ffe0a0}
+html[data-theme="light"]{--admin-notice-bg:#fff3cc;--admin-notice-border:#c99424;--admin-notice-text:#61420b}

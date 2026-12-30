@@ -4,7 +4,10 @@
   "windows": [
     "main",
     "toolbar-submenu-files",
-    "toolbar-submenu-network"
+    "toolbar-submenu-network",
+    "ocr-select-*",
+    "ocr-overlay-image",
+    "ocr-overlay-controls"
   ],
   "permissions": [
     "core:default",

@@ -31,7 +31,7 @@ test("detects an unmapped job without assigning it to another menu",()=>{
 
 
 test("Macro recording, playback and clicker have distinct labels and states",()=>{
- const recording={...emptyBackground,activities:["Mouse Recorder"],macro_keys:{}};
+ const recording={...emptyBackground,activities:["Mouse Pattern"],macro_keys:{}};
  const playing={...emptyBackground,activities:["Macro"],clicker:{key:117}};
  const clicking={...emptyBackground,activities:["Auto Clicker"]};
  assert.equal(toolActivity(recording,"macro").kind,"recording");

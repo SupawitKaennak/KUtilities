@@ -17,7 +17,7 @@ export const toolDefinitions:readonly ToolDefinition[]=[
  {id:"windows",name:"Window Manager",description:"จัดการหน้าต่าง",icon:"windows",popup:"wide",activities:[],stopTargets:[]},
  {id:"ocr",name:"OCR & Translate",description:"อ่านข้อความจากภาพ",icon:"ocr",popup:"wide",activities:["OCR & Translate"],stopTargets:["ocr"]},
  {id:"media",name:"Universal File Converter",description:"แปลงภาพ วิดีโอ เสียง และเอกสาร",icon:"converter",popup:"wide",activities:["File Converter"],stopTargets:["media"]},
- {id:"macro",name:"Macro Recorder",description:"บันทึกและเล่นชุดคำสั่ง",icon:"macro",popup:"macro",activities:["Auto Clicker","Mouse Recorder","Macro"],stopTargets:["clicker","macro"]},
+ {id:"macro",name:"Macro Recorder",description:"บันทึกและเล่นชุดคำสั่ง",icon:"macro",popup:"macro",activities:["Auto Clicker","Mouse Pattern","Macro"],stopTargets:["clicker","macro"]},
  {id:"network",name:"Network Tools",description:"เครื่องมือเครือข่าย",icon:"network",popup:"standard",activities:[],stopTargets:[]},
  {id:"ai",name:"AI Assistant",description:"ผู้ช่วยอัจฉริยะ",icon:"ai",popup:"standard",activities:["AI Assistant"],stopTargets:["ai"]},
 ];

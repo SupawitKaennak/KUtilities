@@ -40,6 +40,13 @@ jobs:
       - name: Install frontend dependencies
         working-directory: apps/desktop
         run: npm ci
+      - name: Check architecture and third-party inventory
+        run: |
+          python -m unittest discover -s scripts/tests
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python scripts/check-third-party-inventory.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python scripts/check-rust-boundaries.py
       - name: Test frontend
         working-directory: apps/desktop
         run: npm test
@@ -48,6 +55,8 @@ jobs:
         run: |
           $env:PATH = "${{ github.workspace }}\target\debug;$env:PATH"
           cargo test --workspace --locked -- --skip utilities::credentials::tests::credential_round_trip_and_removal
+      - name: Check Windows dependency license metadata
+        run: python scripts/check-third-party-inventory.py --windows-release
       - name: Build Windows application
         working-directory: apps/desktop
         run: npm run tauri build -- --no-bundle -- --locked

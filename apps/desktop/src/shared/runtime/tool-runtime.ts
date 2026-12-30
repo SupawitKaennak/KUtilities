@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { invoke as tauriInvoke, isTauri } from "@tauri-apps/api/core";
 import { toolGate } from "./tool-gate";
 export type ToolInvoke=<T>(command:string,args?:Record<string,unknown>)=>Promise<T>;
@@ -12,8 +12,8 @@ export function useToolInvoke():ToolInvoke {
 }
 export function useToolCall():ToolInvoke {
  const invoke=useToolInvoke();
- return <T,>(command:string,args?:Record<string,unknown>)=>{
+ return useCallback(<T,>(command:string,args?:Record<string,unknown>)=>{
   if(!isTauri())return Promise.reject(new Error("เปิดผ่านแอป KUtilities บน Windows"));
   return invoke<T>(command,args);
- };
+ },[invoke]);
 }

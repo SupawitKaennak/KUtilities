@@ -48,6 +48,7 @@ pub struct Snapshot {
     pub skipped: u64,
     pub total: usize,
     pub ready_count: usize,
+    pub ready_folders: usize,
     pub ready_bytes: u64,
     pub deleted_count: usize,
     pub deleted_bytes: u64,
@@ -186,6 +187,7 @@ fn walk(root: &Path, flag: &AtomicBool, data: &Arc<Mutex<Data>>) {
                 let id=d.folders.len();
                 d.folders.push(FolderRecord{item:FolderItem{id,path:path.to_string_lossy().into_owned(),files:0,size:0,status:"ready".into(),error:None},path:path.clone(),parent,created:meta.created().ok(),identity});
                 d.order.push(EntryRef::Folder(id));
+                d.snapshot.ready_folders += 1;
                 stack.push((path,Some(id)));
                 continue;
             }
@@ -363,7 +365,7 @@ impl Manager {
         let d=self.data.lock().map_err(|e|e.to_string())?;
         let s=&d.snapshot;
         let entries=d.order.iter().skip(offset).take(PAGE_SIZE).map(|entry|match entry{EntryRef::File(id)=>CleanupEntry::File{item:s.items[*id].clone()},EntryRef::Folder(id)=>CleanupEntry::Folder{item:d.folders[*id].item.clone()}}).collect();
-        Ok(Snapshot{generation:s.generation,folder_revision:s.folder_revision,folders_deleted:s.folders_deleted,folders_failed:s.folders_failed,stage:s.stage.clone(),root:s.root.clone(),items:s.items.iter().skip(offset).take(PAGE_SIZE).cloned().collect(),entries,entry_count:d.order.len(),skipped:s.skipped,total:s.total,ready_count:s.ready_count,ready_bytes:s.ready_bytes,deleted_count:s.deleted_count,deleted_bytes:s.deleted_bytes,failed_count:s.failed_count,limited:s.limited,error:s.error.clone()})
+        Ok(Snapshot{generation:s.generation,folder_revision:s.folder_revision,folders_deleted:s.folders_deleted,folders_failed:s.folders_failed,stage:s.stage.clone(),root:s.root.clone(),items:s.items.iter().skip(offset).take(PAGE_SIZE).cloned().collect(),entries,entry_count:d.order.len(),skipped:s.skipped,total:s.total,ready_count:s.ready_count,ready_folders:s.ready_folders,ready_bytes:s.ready_bytes,deleted_count:s.deleted_count,deleted_bytes:s.deleted_bytes,failed_count:s.failed_count,limited:s.limited,error:s.error.clone()})
     }
     pub fn folders_page(&self,offset:usize)->Result<FolderPage,String>{
         let d=self.data.lock().map_err(|e|e.to_string())?;
@@ -451,6 +453,84 @@ impl Manager {
         *job = Some(Job { cancel, handle });
         Ok(())
     }
+    /// Delete a mixed snapshot selection in one job. Folder selections include their scanned descendants.
+    pub fn delete_mixed(&self, file_ids: Vec<usize>, folder_ids: Vec<usize>, all: bool, generation: u64) -> Result<(), String> {
+        use std::collections::HashSet;
+        let mut job = self.replace_job()?;
+        let (root, files, folders, roots, root_for) = {
+            let mut d = self.data.lock().map_err(|e| e.to_string())?;
+            if generation != d.snapshot.generation { return Err("Scan changed; scan again".into()); }
+            if d.snapshot.stage != "ready" && d.snapshot.stage != "finished" { return Err("Scan before cleaning".into()); }
+            let file_set: HashSet<_> = file_ids.into_iter().collect();
+            let folder_set: HashSet<_> = folder_ids.into_iter().collect();
+            if file_set.iter().any(|&id| d.snapshot.items.get(id).is_none_or(|item| item.status != "ready")) { return Err("Selection contains a file already processed".into()); }
+            if folder_set.iter().any(|&id| d.folders.get(id).is_none_or(|folder| folder.item.status != "ready")) { return Err("Selection contains a folder already processed".into()); }
+            let mut included = vec![false; d.folders.len()];
+            let mut roots = HashSet::new();
+            let mut root_for = vec![None; d.folders.len()];
+            for (id, folder) in d.folders.iter().enumerate() {
+                if folder.item.status != "ready" { continue; }
+                let inherited = folder.parent.is_some_and(|parent| included[parent]);
+                included[id] = if all { !folder_set.contains(&id) } else { inherited || folder_set.contains(&id) };
+                if included[id] {
+                    root_for[id] = if inherited { folder.parent.and_then(|parent| root_for[parent]) } else { roots.insert(id); Some(id) };
+                }
+            }
+            let folders: Vec<_> = (0..d.folders.len()).rev().filter(|&id| included[id]).collect();
+            let files: Vec<_> = d.snapshot.items.iter().filter(|item| {
+                if item.status != "ready" { return false; }
+                if all { !file_set.contains(&item.id) }
+                else { file_set.contains(&item.id) || d.file_parents[item.id].is_some_and(|parent| included[parent]) }
+            }).map(|item| item.id).collect();
+            if files.is_empty() && folders.is_empty() { return Err("Select files or folders to clean".into()); }
+            d.snapshot.stage = "deleting".into();
+            (d.root.clone(), files, folders, roots, root_for)
+        };
+        let cancel = Arc::new(AtomicBool::new(false));
+        let flag = cancel.clone();
+        let data = self.data.clone();
+        let handle = thread::spawn(move || {
+            let mut blocked = Vec::new();
+            let mut checked_roots = std::collections::HashMap::new();
+            let mut to_probe = folders.clone();
+            to_probe.reverse();
+            for id in to_probe {
+                if flag.load(Ordering::Acquire) { break; }
+                let folder = { data.lock().unwrap().folders[id].clone() };
+                if blocked.iter().any(|p| folder.path.starts_with(p)) { continue; }
+                if let Err(error) = probe_folder(&root, &folder) {
+                    blocked.push(folder.path.clone());
+                    let mut d = data.lock().unwrap();
+                    let item = &mut d.folders[id].item;
+                    item.status = "skipped".into(); item.error = Some(error);
+                    d.snapshot.folders_failed += 1;
+                    d.snapshot.ready_folders = d.snapshot.ready_folders.saturating_sub(1);
+                    d.snapshot.folder_revision = d.snapshot.folder_revision.saturating_add(1);
+                } else if roots.contains(&id) { checked_roots.insert(id, folder); }
+            }
+            for id in files {
+                if flag.load(Ordering::Acquire) { break; }
+                let (path, parent) = { let d = data.lock().unwrap(); (d.candidates[id].path.clone(), d.file_parents[id]) };
+                if blocked.iter().any(|p| path.starts_with(p)) { continue; }
+                if parent.and_then(|p| root_for[p]).and_then(|id| checked_roots.get(&id)).is_some_and(|f| folder_identity(&root, f).is_err()) { continue; }
+                process_file(&root, id, &data);
+            }
+            for id in folders {
+                if flag.load(Ordering::Acquire) { break; }
+                let folder = { data.lock().unwrap().folders[id].clone() };
+                if folder.item.status != "ready" || blocked.iter().any(|p| folder.path.starts_with(p)) { continue; }
+                let result = delete_folder_candidate(&root, &folder);
+                let mut d = data.lock().unwrap();
+                let item = &mut d.folders[id].item;
+                match result { Ok(()) => { item.status = "deleted".into(); d.snapshot.folders_deleted += 1; }, Err(e) => { item.status = "skipped".into(); item.error = Some(e); d.snapshot.folders_failed += 1; } }
+                d.snapshot.ready_folders = d.snapshot.ready_folders.saturating_sub(1);
+                d.snapshot.folder_revision = d.snapshot.folder_revision.saturating_add(1);
+            }
+            data.lock().unwrap().snapshot.stage = if flag.load(Ordering::Acquire) { "cancelled" } else { "finished" }.into();
+        });
+        *job = Some(Job { cancel, handle });
+        Ok(())
+    }
     pub fn delete_folder(&self,id:usize,generation:u64)->Result<(),String>{
         let mut job=self.replace_job()?;
         let (root,top,files,folders)={
@@ -480,11 +560,11 @@ impl Manager {
                     let result=delete_folder_candidate(&root,&folder);
                     let mut d=data.lock().unwrap();let item=&mut d.folders[folder_id].item;
                     match result{Ok(())=>{item.status="deleted".into();d.snapshot.folders_deleted+=1},Err(e)=>{item.status="skipped".into();item.error=Some(e);d.snapshot.folders_failed+=1}}
-                    d.snapshot.folder_revision=d.snapshot.folder_revision.saturating_add(1);
+                    d.snapshot.ready_folders=d.snapshot.ready_folders.saturating_sub(1);d.snapshot.folder_revision=d.snapshot.folder_revision.saturating_add(1);
                 }
             }
             let mut d=data.lock().unwrap();
-            if let Some(error)=identity_error {let item=&mut d.folders[id].item;item.status="skipped".into();item.error=Some(error);d.snapshot.folders_failed+=1;d.snapshot.folder_revision=d.snapshot.folder_revision.saturating_add(1);}
+            if let Some(error)=identity_error {let item=&mut d.folders[id].item;item.status="skipped".into();item.error=Some(error);d.snapshot.folders_failed+=1;d.snapshot.ready_folders=d.snapshot.ready_folders.saturating_sub(1);d.snapshot.folder_revision=d.snapshot.folder_revision.saturating_add(1);}
             d.snapshot.stage=if flag.load(Ordering::Acquire){"cancelled"}else{"finished"}.into();
         });
         *job=Some(Job{cancel,handle});Ok(())
@@ -506,156 +586,4 @@ impl Manager {
     }
 }
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use std::time::Duration;
-    fn wait_for(manager:&Manager){let until=std::time::Instant::now()+Duration::from_secs(10);while !manager.job.lock().unwrap().as_ref().unwrap().handle.is_finished(){assert!(std::time::Instant::now()<until);std::thread::sleep(Duration::from_millis(10))}}
-    fn test_root(label:&str)->PathBuf{let path=std::env::temp_dir().join(format!("kutilities-folder-{label}-{}-{}",std::process::id(),SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));std::fs::create_dir_all(&path).unwrap();std::fs::canonicalize(path).unwrap()}
-    fn scanned_manager(root:&Path)->Manager{let manager=Manager::default();manager.data.lock().unwrap().root=root.to_path_buf();walk(root,&AtomicBool::new(false),&manager.data);manager}
-    #[test]
-    fn roots_must_be_dedicated_temporary_directories() {
-        assert!(allowed_root(Path::new(
-            r"C:\Users\person\AppData\Local\Temp"
-        )));
-        assert!(!allowed_root(Path::new(r"C:\Users\person\Downloads\Temp")));
-        assert!(!allowed_root(Path::new(r"C:\Windows\Temp")));
-        assert!(!allowed_root(Path::new(r"C:\Users\person\Documents")));
-    }
-    #[test]
-    fn rejects_changed_files_and_links() {
-        let root =
-            std::env::temp_dir().join(format!("kutilities-cleanup-test-{}", std::process::id()));
-        std::fs::create_dir_all(&root).unwrap();
-        let root = std::fs::canonicalize(root).unwrap();
-        let path = root.join("sample.tmp");
-        std::fs::write(&path, b"test").unwrap();
-        let meta = std::fs::metadata(&path).unwrap();
-        let candidate = Candidate {
-            path: path.clone(),
-            size: meta.len(),
-            modified: meta.modified().unwrap(),
-            created:meta.created().ok(),
-            identity:identity_for_path(&path,false),
-        };
-        std::fs::write(&path, b"changed").unwrap();
-        assert!(delete_candidate(&root, &candidate).is_err());
-        assert_eq!(std::fs::read(&path).unwrap(), b"changed");
-        std::fs::remove_file(path).unwrap();
-        std::fs::remove_dir(root).unwrap();
-    }
-    #[test]
-    fn removes_unchanged_file_regardless_of_age() {
-        let root =
-            std::env::temp_dir().join(format!("kutilities-cleanup-aged-{}", std::process::id()));
-        std::fs::create_dir_all(&root).unwrap();
-        let root = std::fs::canonicalize(root).unwrap();
-        let path = root.join("aged.tmp");
-        std::fs::write(&path, b"fixture").unwrap();
-        let file = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
-        file.set_modified(SystemTime::now() - Duration::from_secs(172800))
-            .unwrap();
-        drop(file);
-        let meta = std::fs::metadata(&path).unwrap();
-        let candidate = Candidate {
-            path: path.clone(),
-            size: meta.len(),
-            modified: meta.modified().unwrap(),
-            created:meta.created().ok(),
-            identity:identity_for_path(&path,false),
-        };
-        assert!(delete_candidate(&root, &candidate).is_ok());
-        assert!(!path.exists());
-        let fresh=root.join("fresh.tmp");std::fs::write(&fresh,b"new").unwrap();let meta=std::fs::metadata(&fresh).unwrap();let candidate=Candidate{path:fresh.clone(),size:meta.len(),modified:meta.modified().unwrap(),created:meta.created().ok(),identity:identity_for_path(&fresh,false)};
-        assert!(delete_candidate(&root,&candidate).is_ok());assert!(!fresh.exists());
-        std::fs::remove_dir(root).unwrap();
-    }
-    #[test]
-    fn scan_includes_fresh_old_and_deep_files_without_old_limits(){
-        let root=std::env::temp_dir().join(format!("kutilities-scan-all-{}-{}",std::process::id(),SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
-        std::fs::create_dir_all(&root).unwrap();
-        struct Cleanup(PathBuf);impl Drop for Cleanup{fn drop(&mut self){let _=std::fs::remove_dir_all(&self.0);}}let _cleanup=Cleanup(root.clone());
-        for i in 0..5005{std::fs::write(root.join(format!("{i}.tmp")),b"x").unwrap()}
-        let old=root.join("old.tmp");std::fs::write(&old,b"old").unwrap();let f=std::fs::OpenOptions::new().write(true).open(old).unwrap();f.set_modified(SystemTime::now()-Duration::from_secs(172800)).unwrap();drop(f);
-        let mut nested=root.clone();for _ in 0..15{nested.push("d");std::fs::create_dir(&nested).unwrap()}std::fs::write(nested.join("deep.tmp"),b"deep").unwrap();
-        let data=Arc::new(Mutex::new(Data::default()));walk(&root,&AtomicBool::new(false),&data);
-        let d=data.lock().unwrap();assert_eq!(d.snapshot.total,5007);assert_eq!(d.snapshot.ready_count,5007);assert!(!d.snapshot.limited);assert!(d.snapshot.items.iter().any(|item|item.path.ends_with("deep.tmp")));assert!(d.snapshot.items.iter().any(|item|item.path.ends_with("old.tmp")));drop(d);
-        let manager=Manager{data,..Manager::default()};let first=manager.snapshot_page(0).unwrap();let last=manager.snapshot_page(5000).unwrap();assert_eq!(first.items.len(),200);assert_eq!(last.items.len(),7);assert_eq!(last.total,5007);assert_eq!(first.entry_count,5022);assert_eq!(first.entries.len(),200);assert_eq!(last.entries.len(),22);
-    }
-    #[cfg(windows)]
-    #[test]
-    fn skips_an_open_file_even_when_the_owner_allows_shared_delete(){
-        use std::os::windows::fs::OpenOptionsExt;
-        let root=std::env::temp_dir().join(format!("kutilities-locked-{}-{}",std::process::id(),SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
-        std::fs::create_dir_all(&root).unwrap();let root=std::fs::canonicalize(root).unwrap();let path=root.join("open.tmp");std::fs::write(&path,b"active").unwrap();
-        let meta=std::fs::metadata(&path).unwrap();let candidate=Candidate{path:path.clone(),size:meta.len(),modified:meta.modified().unwrap(),created:meta.created().ok(),identity:identity_for_path(&path,false)};
-        let handle=std::fs::OpenOptions::new().read(true).share_mode(7).open(&path).unwrap();
-        assert_eq!(delete_candidate(&root,&candidate).unwrap_err(),"File is in use");assert!(path.exists());drop(handle);
-        assert!(delete_candidate(&root,&candidate).is_ok());assert!(!path.exists());std::fs::remove_dir(root).unwrap();
-    }
-    #[cfg(windows)]
-    #[test]
-    fn deletes_read_only_file_without_changing_unrelated_files(){
-        let root=std::env::temp_dir().join(format!("kutilities-readonly-{}-{}",std::process::id(),SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
-        std::fs::create_dir_all(&root).unwrap();let root=std::fs::canonicalize(root).unwrap();let path=root.join("readonly.tmp");std::fs::write(&path,b"read only").unwrap();let mut perms=std::fs::metadata(&path).unwrap().permissions();perms.set_readonly(true);std::fs::set_permissions(&path,perms).unwrap();
-        let meta=std::fs::metadata(&path).unwrap();let candidate=Candidate{path:path.clone(),size:meta.len(),modified:meta.modified().unwrap(),created:meta.created().ok(),identity:identity_for_path(&path,false)};assert!(delete_candidate(&root,&candidate).is_ok());assert!(!path.exists());std::fs::remove_dir(root).unwrap();
-    }
-    #[test]
-    fn select_all_deletes_all_scanned_files_except_exclusions(){
-        let root=std::env::temp_dir().join(format!("kutilities-all-{}-{}",std::process::id(),SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
-        std::fs::create_dir_all(&root).unwrap();let root=std::fs::canonicalize(root).unwrap();for i in 0..3{std::fs::write(root.join(format!("{i}.tmp")),b"new").unwrap()}
-        let manager=Manager::default();{let mut d=manager.data.lock().unwrap();d.root=root.clone();}walk(&root,&AtomicBool::new(false),&manager.data);
-        let before=manager.snapshot().unwrap();let excluded=before.items[1].id;let remaining=PathBuf::from(&before.items[1].path);manager.delete(vec![excluded],true,Some(before.generation)).unwrap();
-        let until=std::time::Instant::now()+Duration::from_secs(10);while !manager.job.lock().unwrap().as_ref().unwrap().handle.is_finished(){assert!(std::time::Instant::now()<until);std::thread::sleep(Duration::from_millis(10))}
-        let after=manager.snapshot().unwrap();assert_eq!(after.deleted_count,2);assert_eq!(after.ready_count,1);assert_eq!(after.failed_count,0);assert!(remaining.exists());std::fs::remove_file(remaining).unwrap();std::fs::remove_dir(root).unwrap();
-    }
-    #[test]
-    fn mixed_results_select_all_deletes_files_but_not_folders(){
-        let root=test_root("mixed-select");let folder=root.join("folder");std::fs::create_dir(&folder).unwrap();let a=root.join("a.tmp");let b=folder.join("b.tmp");std::fs::write(&a,b"a").unwrap();std::fs::write(&b,b"b").unwrap();let manager=scanned_manager(&root);let before=manager.snapshot().unwrap();assert_eq!(before.entry_count,3);assert_eq!(before.total,2);
-        manager.delete(vec![],true,Some(before.generation)).unwrap();wait_for(&manager);let after=manager.snapshot().unwrap();assert_eq!(after.deleted_count,2);assert_eq!(after.folders_deleted,0);assert!(!a.exists()&&!b.exists()&&folder.exists());std::fs::remove_dir(folder).unwrap();std::fs::remove_dir(root).unwrap();
-    }
-    #[test]
-    fn lists_nested_and_empty_folders_and_deletes_only_selected_tree(){
-        let root=test_root("tree");let target=root.join("target");let nested=target.join("nested");let empty=target.join("empty");std::fs::create_dir_all(&nested).unwrap();std::fs::create_dir(&empty).unwrap();std::fs::write(target.join("one.tmp"),b"one").unwrap();std::fs::write(nested.join("two.tmp"),b"22").unwrap();let other=root.join("other.tmp");std::fs::write(&other,b"keep").unwrap();
-        let manager=scanned_manager(&root);let page=manager.folders_page(0).unwrap();let top=page.items.iter().find(|x|Path::new(&x.path)==target).unwrap();assert_eq!(top.files,2);assert_eq!(top.size,5);assert_eq!(page.total,3);let id=top.id;
-        let combined=manager.snapshot().unwrap();assert_eq!(combined.entry_count,6);assert_eq!(combined.entries.iter().filter(|v|matches!(v,CleanupEntry::File{..})).count(),3);assert_eq!(combined.entries.iter().filter(|v|matches!(v,CleanupEntry::Folder{..})).count(),3);
-        manager.delete_folder(id,0).unwrap();wait_for(&manager);let page=manager.folders_page(0).unwrap();let top=page.items.iter().find(|x|x.id==id).unwrap();assert_eq!(top.status,"deleted","{:?}",top.error);assert!(!target.exists());assert!(other.exists());let after=manager.snapshot().unwrap();assert_eq!(after.deleted_count,2);assert_eq!(after.folders_deleted,3);std::fs::remove_file(other).unwrap();std::fs::remove_dir(root).unwrap();
-    }
-    #[test]
-    fn consecutive_empty_folder_deletions_advance_folder_revision(){
-        let root=test_root("empty-revision");std::fs::create_dir(root.join("a")).unwrap();std::fs::create_dir(root.join("b")).unwrap();let manager=scanned_manager(&root);let page=manager.folders_page(0).unwrap();let first=page.items[0].id;let second=page.items[1].id;let before=manager.snapshot().unwrap().folder_revision;
-        manager.delete_folder(first,0).unwrap();wait_for(&manager);let middle=manager.snapshot().unwrap().folder_revision;assert!(middle>before);manager.delete_folder(second,0).unwrap();wait_for(&manager);assert!(manager.snapshot().unwrap().folder_revision>middle);std::fs::remove_dir(root).unwrap();
-    }
-    #[cfg(windows)]
-    #[test]
-    fn folder_delete_preserves_locked_and_new_files_and_keeps_folder(){
-        use std::os::windows::fs::OpenOptionsExt;
-        let root=test_root("locked");let target=root.join("target");std::fs::create_dir(&target).unwrap();let locked=target.join("locked.tmp");let removable=target.join("remove.tmp");std::fs::write(&locked,b"active").unwrap();std::fs::write(&removable,b"remove").unwrap();let manager=scanned_manager(&root);let id=manager.folders_page(0).unwrap().items[0].id;
-        let handle=std::fs::OpenOptions::new().read(true).share_mode(7).open(&locked).unwrap();let new=target.join("new-after-scan.tmp");std::fs::write(&new,b"new").unwrap();manager.delete_folder(id,0).unwrap();wait_for(&manager);
-        let row=manager.folders_page(0).unwrap().items.into_iter().find(|x|x.id==id).unwrap();assert_eq!(row.status,"skipped");assert_eq!(row.error.as_deref(),Some("Folder contains files that could not be removed"));assert!(locked.exists()&&new.exists()&&target.exists());assert!(!removable.exists());assert_eq!(manager.snapshot().unwrap().failed_count,1);drop(handle);std::fs::remove_file(locked).unwrap();std::fs::remove_file(new).unwrap();std::fs::remove_dir(target).unwrap();std::fs::remove_dir(root).unwrap();
-    }
-    #[cfg(windows)]
-    #[test]
-    fn open_folder_is_skipped_before_its_files_are_removed(){
-        use std::os::windows::fs::OpenOptionsExt;
-        use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_BACKUP_SEMANTICS;
-        let root=test_root("open-folder");let target=root.join("target");std::fs::create_dir(&target).unwrap();let content=target.join("item.tmp");std::fs::write(&content,b"keep").unwrap();let manager=scanned_manager(&root);let id=manager.folders_page(0).unwrap().items[0].id;
-        let handle=std::fs::OpenOptions::new().read(true).share_mode(7).custom_flags(FILE_FLAG_BACKUP_SEMANTICS).open(&target).unwrap();assert!(manager.delete_folder(id,0).is_err());assert!(content.exists());drop(handle);std::fs::remove_file(content).unwrap();std::fs::remove_dir(target).unwrap();std::fs::remove_dir(root).unwrap();
-    }
-    #[test]
-    fn folder_delete_rejects_invalid_selection_and_outside_root(){
-        let root=test_root("outside");let target=root.join("folder");std::fs::create_dir(&target).unwrap();let manager=scanned_manager(&root);assert!(manager.delete_folder(9999,0).is_err());assert!(manager.delete_folder(0,1).is_err());assert!(manager.delete(vec![],true,Some(1)).is_err());
-        let fake=FolderRecord{item:FolderItem{id:0,path:root.to_string_lossy().into_owned(),files:0,size:0,status:"ready".into(),error:None},path:root.clone(),parent:None,created:std::fs::metadata(&root).unwrap().created().ok(),identity:identity_for_path(&root,true)};assert!(folder_identity(&root,&fake).is_err());assert!(target.exists());std::fs::remove_dir(target).unwrap();std::fs::remove_dir(root).unwrap();
-    }
-    #[test]
-    fn folder_replaced_after_scan_is_not_deleted(){
-        let root=test_root("replaced");let target=root.join("folder");let old=root.join("original");std::fs::create_dir(&target).unwrap();std::fs::write(target.join("before.tmp"),b"old").unwrap();let manager=scanned_manager(&root);let id=manager.folders_page(0).unwrap().items[0].id;
-        std::fs::rename(&target,&old).unwrap();std::thread::sleep(Duration::from_millis(20));std::fs::create_dir(&target).unwrap();let new=target.join("new.tmp");std::fs::write(&new,b"new").unwrap();assert!(manager.delete_folder(id,0).is_err());assert!(new.exists()&&old.join("before.tmp").exists());std::fs::remove_file(new).unwrap();std::fs::remove_dir(target).unwrap();std::fs::remove_file(old.join("before.tmp")).unwrap();std::fs::remove_dir(old).unwrap();std::fs::remove_dir(root).unwrap();
-    }
-    #[test]
-    fn replacement_file_with_same_size_and_modified_time_is_not_deleted(){
-        let root=test_root("file-replaced");let target=root.join("folder");std::fs::create_dir(&target).unwrap();let path=target.join("item.tmp");let old=root.join("original.tmp");std::fs::write(&path,b"old").unwrap();let meta=std::fs::metadata(&path).unwrap();let original_time=meta.modified().unwrap();let original_created=meta.created().unwrap();let manager=scanned_manager(&root);let id=manager.folders_page(0).unwrap().items[0].id;
-        std::fs::rename(&path,&old).unwrap();std::thread::sleep(Duration::from_millis(20));std::fs::write(&path,b"new").unwrap();let file=std::fs::OpenOptions::new().write(true).open(&path).unwrap();file.set_modified(original_time).unwrap();drop(file);
-        if identity_for_path(&path,false).is_some()||std::fs::metadata(&path).unwrap().created().unwrap()!=original_created {manager.delete_folder(id,0).unwrap();wait_for(&manager);assert_eq!(std::fs::read(&path).unwrap(),b"new");assert!(target.exists());}
-        std::fs::remove_file(path).unwrap();std::fs::remove_dir(target).unwrap();std::fs::remove_file(old).unwrap();std::fs::remove_dir(root).unwrap();
-    }
-}
+mod tests;

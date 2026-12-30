@@ -1,17 +1,12 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { invoke as rawInvoke, isTauri } from "@tauri-apps/api/core";
 import { emptyBackground, type BackgroundState, type ToolId } from "./background-status";
-import { dispatchStopped, stopToolWith } from "./background-actions";
-import { allStopTargets } from "../contracts/tool-definitions";
+import { dispatchStopped, stopAllWith, stopToolWith } from "./background-actions";
 
 type BackgroundContextValue = { state:BackgroundState; stopping:ReadonlySet<ToolId>; error:string; stopErrors:Partial<Record<ToolId,string>>; stop:(tool:ToolId)=>Promise<void> };
 const BackgroundContext=createContext<BackgroundContextValue|null>(null);
 export async function stopAllBackground() {
-  await rawInvoke("stop_automation");
-  const results=await Promise.allSettled(allStopTargets.map(tool=>rawInvoke("deactivate_tool",{tool})));
-  dispatchStopped("all");
-  const errors=results.filter((r):r is PromiseRejectedResult=>r.status==="rejected");
-  if(errors.length)throw new Error(errors.map(e=>String(e.reason)).join("; "));
+  await stopAllWith((command,args)=>rawInvoke(command,args),dispatchStopped);
 }
 export function BackgroundProvider({children}:{children:ReactNode}){
   const [state,setState]=useState<BackgroundState>(emptyBackground);

@@ -1,34 +1,41 @@
 export type Kind="none"|"focus"|"columns"|"rows"|"grid"|"priority"|"custom"|"wide_left"|"wide_right"|"main_left"|"main_right"|"main_top"|"main_bottom";
 export type Layout={id:string;name:string;kind:Kind;rows:number;columns:number;gap:number;priority:number};
-export type Settings={custom:Layout[];selected:Record<string,Layout>};
+export type Settings={custom:Layout[];selected:Record<string,Layout>;gap_defaults_version?:number};
 export type Zone={x:number;y:number;width:number;height:number};
+
+/** Old installations used 8px as a default; preserve other saved choices. */
+export function normalizeSettings(settings:Settings):Settings {
+ if((settings.gap_defaults_version??0)>=1)return settings;
+ const update=(layout:Layout):Layout=>layout.gap===8?{...layout,gap:0}:layout;
+ return {...settings,custom:settings.custom.map(update),selected:Object.fromEntries(Object.entries(settings.selected).map(([id,layout])=>[id,update(layout)])),gap_defaults_version:1};
+}
 
 /** General templates, including non-snap layouts. */
 export const templates:Layout[]=[
- {id:"none",name:"No layout",kind:"none",rows:1,columns:1,gap:8,priority:60},
- {id:"focus",name:"Focus",kind:"focus",rows:1,columns:3,gap:8,priority:60},
- {id:"columns",name:"Columns",kind:"columns",rows:1,columns:3,gap:8,priority:60},
- {id:"rows",name:"Rows",kind:"rows",rows:3,columns:1,gap:8,priority:60},
- {id:"grid",name:"Grid",kind:"grid",rows:2,columns:2,gap:8,priority:60},
- {id:"priority",name:"Priority Grid",kind:"priority",rows:1,columns:3,gap:8,priority:60},
+ {id:"none",name:"No layout",kind:"none",rows:1,columns:1,gap:0,priority:60},
+ {id:"focus",name:"Focus",kind:"focus",rows:1,columns:3,gap:0,priority:60},
+ {id:"columns",name:"Columns",kind:"columns",rows:1,columns:3,gap:0,priority:60},
+ {id:"rows",name:"Rows",kind:"rows",rows:3,columns:1,gap:0,priority:60},
+ {id:"grid",name:"Grid",kind:"grid",rows:2,columns:2,gap:0,priority:60},
+ {id:"priority",name:"Priority Grid",kind:"priority",rows:1,columns:3,gap:0,priority:60},
 ];
 /** Six common Windows 11 Snap patterns, represented as KUtilities zones. */
 export const windowsSnapPresets:Layout[]=[
- {id:"snap-halves",name:"2 คอลัมน์เท่ากัน",kind:"columns",rows:1,columns:2,gap:8,priority:50},
- {id:"snap-wide-left",name:"2 โซน · ซ้ายกว้าง",kind:"wide_left",rows:1,columns:2,gap:8,priority:67},
- {id:"snap-thirds",name:"3 คอลัมน์เท่ากัน",kind:"columns",rows:1,columns:3,gap:8,priority:50},
- {id:"snap-main-left",name:"ซ้ายใหญ่ · ขวา 2 โซน",kind:"main_left",rows:2,columns:2,gap:8,priority:50},
- {id:"snap-quarters",name:"4 โซนเท่ากัน",kind:"grid",rows:2,columns:2,gap:8,priority:50},
- {id:"snap-center",name:"3 โซน · กลางกว้าง",kind:"priority",rows:1,columns:3,gap:8,priority:50},
+ {id:"snap-halves",name:"2 คอลัมน์เท่ากัน",kind:"columns",rows:1,columns:2,gap:0,priority:50},
+ {id:"snap-wide-left",name:"2 โซน · ซ้ายกว้าง",kind:"wide_left",rows:1,columns:2,gap:0,priority:67},
+ {id:"snap-thirds",name:"3 คอลัมน์เท่ากัน",kind:"columns",rows:1,columns:3,gap:0,priority:50},
+ {id:"snap-main-left",name:"ซ้ายใหญ่ · ขวา 2 โซน",kind:"main_left",rows:2,columns:2,gap:0,priority:50},
+ {id:"snap-quarters",name:"4 โซนเท่ากัน",kind:"grid",rows:2,columns:2,gap:0,priority:50},
+ {id:"snap-center",name:"3 โซน · กลางกว้าง",kind:"priority",rows:1,columns:3,gap:0,priority:50},
 ];
 /** Mirrored and portrait-friendly variants beyond the six common patterns. */
 export const extraSnapPresets:Layout[]=[
- {id:"snap-wide-right",name:"2 โซน · ขวากว้าง",kind:"wide_right",rows:1,columns:2,gap:8,priority:67},
- {id:"snap-main-right",name:"ขวาใหญ่ · ซ้าย 2 โซน",kind:"main_right",rows:2,columns:2,gap:8,priority:50},
- {id:"snap-two-rows",name:"2 แถวเท่ากัน",kind:"rows",rows:2,columns:1,gap:8,priority:50},
- {id:"snap-three-rows",name:"3 แถวเท่ากัน",kind:"rows",rows:3,columns:1,gap:8,priority:50},
- {id:"snap-main-top",name:"บนใหญ่ · ล่าง 2 โซน",kind:"main_top",rows:2,columns:2,gap:8,priority:50},
- {id:"snap-main-bottom",name:"ล่างใหญ่ · บน 2 โซน",kind:"main_bottom",rows:2,columns:2,gap:8,priority:50},
+ {id:"snap-wide-right",name:"2 โซน · ขวากว้าง",kind:"wide_right",rows:1,columns:2,gap:0,priority:67},
+ {id:"snap-main-right",name:"ขวาใหญ่ · ซ้าย 2 โซน",kind:"main_right",rows:2,columns:2,gap:0,priority:50},
+ {id:"snap-two-rows",name:"2 แถวเท่ากัน",kind:"rows",rows:2,columns:1,gap:0,priority:50},
+ {id:"snap-three-rows",name:"3 แถวเท่ากัน",kind:"rows",rows:3,columns:1,gap:0,priority:50},
+ {id:"snap-main-top",name:"บนใหญ่ · ล่าง 2 โซน",kind:"main_top",rows:2,columns:2,gap:0,priority:50},
+ {id:"snap-main-bottom",name:"ล่างใหญ่ · บน 2 โซน",kind:"main_bottom",rows:2,columns:2,gap:0,priority:50},
 ];
 export function generate(layout:Layout):Zone[]{
  const cells=(rows:number,columns:number)=>Array.from({length:rows*columns},(_,i)=>{const col=i%columns,row=Math.floor(i/columns),x=Math.round(col*10000/columns),right=Math.round((col+1)*10000/columns),y=Math.round(row*10000/rows),bottom=Math.round((row+1)*10000/rows);return{x,y,width:right-x,height:bottom-y}});

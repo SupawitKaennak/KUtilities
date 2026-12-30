@@ -20,3 +20,21 @@ test("cache evicts least recently used entries and rejects oversized values",()=
  assert.equal(cache.summary().reduce((n,row)=>n+row.bytes,0)<=12,true);
  cache.clear();assert.deepEqual(cache.summary(),[]);
 });
+
+test("distinct owner and key combinations cannot overwrite one another",()=>{
+ const cache=new SessionCache(1000,()=>0);
+ cache.set("one:two","three","first");cache.set("one","two:three","second");
+ assert.equal(cache.get("one:two","three"),"first");assert.equal(cache.get("one","two:three"),"second");
+ cache.set("","key","empty owner");cache.clear("");
+ assert.equal(cache.get("","key"),undefined);assert.equal(cache.get("one:two","three"),"first");
+});
+
+test("rejected writes keep the previous value and expired entries do not evict live data",()=>{
+ let now=0;const cache=new SessionCache(12,()=>now);
+ cache.set("a","live","aa",100);cache.set("b","old","bb",5);cache.get("b","old");
+ assert.equal(cache.set("a","live","a value too large"),false);
+ assert.equal(cache.get("a","live"),"aa");
+ cache.get("b","old"); // The expired item is newer than the live one.
+ now=10;cache.set("c","new","12345",100);
+ assert.equal(cache.get("a","live"),"aa");assert.equal(cache.get("b","old"),undefined);
+});

@@ -20,14 +20,15 @@ export function sampleColors(image:ImageData, block:TextBlock):{background:strin
  }
  return {background:rgb(background),foreground:rgb(best),border:(best[0]*.299+best[1]*.587+best[2]*.114)>140?"#000000":"#ffffff"};
 }
-export function renderImage(img:HTMLImageElement, blocks:TextBlock[], translated:boolean, cleaned?:HTMLImageElement|null):HTMLCanvasElement {
+export function renderImage(img:HTMLImageElement, blocks:TextBlock[], translated:boolean, cleaned?:HTMLImageElement|null, transparentOverlay=false):HTMLCanvasElement {
  const canvas=document.createElement("canvas");canvas.width=img.naturalWidth;canvas.height=img.naturalHeight;
  const ctx=canvas.getContext("2d",{willReadFrequently:true});if(!ctx)throw new Error("Canvas unavailable");ctx.drawImage(img,0,0);
  if(!translated)return canvas;
  // Sample all colors before drawing, so adjacent blocks do not contaminate each other.
  const pixels=ctx.getImageData(0,0,canvas.width,canvas.height);
  const styles=blocks.map(b=>sampleColors(pixels,b));
- if(cleaned)ctx.drawImage(cleaned,0,0,canvas.width,canvas.height);
+ if(transparentOverlay)ctx.clearRect(0,0,canvas.width,canvas.height);
+ else if(cleaned)ctx.drawImage(cleaned,0,0,canvas.width,canvas.height);
  blocks.forEach((block,index)=>{
   if(!block.translation.trim())return;
   const [tl,tr,br,bl]=block.quad;
