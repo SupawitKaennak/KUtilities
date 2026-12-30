@@ -11,6 +11,7 @@ import sys
 import tomllib
 
 ROOT = Path(__file__).resolve().parent.parent
+ANSI_CSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 
 
 def locked_packages(root: Path):
@@ -62,7 +63,9 @@ def check(root: Path):
 
 def parse_cargo_tree(output: str):
     packages = {}
-    for line in output.splitlines():
+    for raw_line in output.splitlines():
+        # Cargo may color its duplicate marker (*) when CARGO_TERM_COLOR=always.
+        line = ANSI_CSI.sub("", raw_line)
         match = re.match(r'^([^ ]+) v([^ ]+).* \| (.*?)(?: \(\*\))?$', line)
         if match:
             packages[(match.group(1), match.group(2))] = match.group(3)
@@ -94,7 +97,7 @@ if __name__ == "__main__":
     if args.windows_release:
         try:
             tree = subprocess.check_output(
-                ["cargo", "tree", "-p", "kutilities-desktop", "--target", "x86_64-pc-windows-msvc", "--locked", "--offline", "-e", "normal,build", "--prefix", "none", "--format", "{p} | {l}"],
+                ["cargo", "tree", "--color", "never", "-p", "kutilities-desktop", "--target", "x86_64-pc-windows-msvc", "--locked", "--offline", "-e", "normal,build", "--prefix", "none", "--format", "{p} | {l}"],
                 cwd=ROOT, text=True, encoding="utf-8")
             issues.extend(check_windows_graph(ROOT, tree))
         except (OSError, subprocess.CalledProcessError) as error:

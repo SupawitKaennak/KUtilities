@@ -31,6 +31,25 @@ class InventoryTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             CHECK.inventory('## Rust / Cargo\n' + row + row)
 
+    def test_cargo_tree_handles_colored_duplicate_markers_and_names(self):
+        output = (
+            "one v1.0 | MIT OR Apache-2.0\n"
+            "one v1.0 | MIT OR Apache-2.0 \x1b[33m\x1b[2m(*)\x1b[39m\x1b[22m\n"
+            "\x1b[32mtwo\x1b[0m v2.0 (proc-macro) | Apache-2.0\n"
+        )
+        self.assertEqual(CHECK.parse_cargo_tree(output), {
+            ('one', '1.0'): 'MIT OR Apache-2.0',
+            ('two', '2.0'): 'Apache-2.0',
+        })
+
+    def test_colored_cargo_output_keeps_real_license_mismatches(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / 'THIRD_PARTY_DEPENDENCIES.md').write_text(
+                '## Rust / Cargo\n| one | 1.0 | MIT | https://example.org/ |\n', encoding='utf-8')
+            issues = CHECK.check_windows_graph(root, 'one v1.0 | Apache-2.0 \x1b[33m(*)\x1b[0m\n')
+            self.assertEqual(issues, ['Windows graph: license metadata differs for one 1.0'])
+
     def test_windows_graph_flags_unknown_and_mismatched_licenses(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
