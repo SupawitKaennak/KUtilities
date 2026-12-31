@@ -7,7 +7,7 @@ import { useAutoHotkey } from "./use-auto-hotkey";
 import { ShortcutRow } from "./ShortcutRow";
 type Status={mode:string;completed:number;error:string|null};
 export default function ClickerPanel({testing=false,onActiveChange}:{testing?:boolean;onActiveChange?:(active:boolean)=>void}){
- const call=useToolCall(),[initial]=useState(loadClickerSettings),[shortcut,setShortcut]=useState<Shortcut>({key:loadSavedClickerSettings()?initial.key:0,modifiers:initial.modifiers});
+ const call=useToolCall(),[initial]=useState(loadClickerSettings),[shortcut,setShortcut]=useState<Shortcut>({key:loadSavedClickerSettings()?initial.key:0,modifiers:initial.modifiers,keys:initial.keys,hid:initial.hid});
  const [interval,setIntervalValue]=useState(String(initial.intervalMs)),[count,setCount]=useState(String(initial.count)),[button,setButton]=useState(initial.button),[status,setStatus]=useState<Status>({mode:"idle",completed:0,error:null});
  const ms=Number(interval),n=Number(count),valid=interval.trim()&&Number.isInteger(ms)&&ms>=1&&ms<=60000&&count.trim()&&Number.isInteger(n)&&n>=1&&n<=10000&&isShortcut(shortcut);
  const hotkey=useAutoHotkey("configure_clicker_hotkey","disable_clicker_hotkey",{settings:{...shortcut,intervalMs:valid?ms:1,count:valid?n:1,button}},(testing?t("ปุ่มลัดหยุดชั่วคราวระหว่างทดสอบ"):valid?"":t("ตรวจสอบปุ่มลัด ระยะห่าง และจำนวนครั้ง")),status.mode==="idle");

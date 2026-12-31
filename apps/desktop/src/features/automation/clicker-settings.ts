@@ -1,5 +1,6 @@
+import type { HidButton } from "./shortcut-keys";
 import type { ToolInvoke } from "../../shared/runtime/tool-runtime";
-export type ClickerSettings = { key:number; modifiers:number; intervalMs:number; count:number; button:string };
+export type ClickerSettings = { key:number; modifiers:number; keys?:number[]; hid?:HidButton|null; intervalMs:number; count:number; button:string };
 const defaults:ClickerSettings = {key:117,modifiers:0,intervalMs:500,count:100,button:"left"};
 const storageKey="kutilities-clicker-settings";
 export function loadSavedClickerSettings():ClickerSettings|null {

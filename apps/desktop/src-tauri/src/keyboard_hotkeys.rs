@@ -23,9 +23,11 @@ pub struct KeyboardHotkeys {
 impl KeyboardHotkeys {
  pub(crate) fn validate_clicker_shortcut(&self,shortcut:Shortcut)->Result<(),String>{
   #[cfg(windows)] {
-   if self.active_keys()?.contains(&(shortcut.key as u8)) {return Err("ปุ่มลัด Auto Clicker ซ้ำกับ Keyboard Macro กรุณาเลือกปุ่มอื่น".into())}
+   let mut keys=shortcut.reserved_codes();
+   if let Some(vk)=shortcut.hid.filter(|h|h.is_raw_keyboard()).and_then(|h|h.virtual_key).filter(|k|*k<256){keys.push(vk as u8);}
+   if keys.iter().any(|key|self.active_keys().is_ok_and(|active|active.contains(key))) {return Err("ปุ่มลัด Auto Clicker ซ้ำกับ Keyboard Macro กรุณาเลือกปุ่มอื่น".into())}
    let settings=self.settings.lock().map_err(|e|e.to_string())?;
-   if settings.as_ref().is_some_and(|cfg|cfg.patterns.iter().any(|p|p.keys.contains(&(shortcut.key as u8)))){return Err("ปุ่มลัด Auto Clicker ซ้ำกับปุ่มใน Keyboard Macro กรุณาเลือกปุ่มอื่น".into())}
+   if settings.as_ref().is_some_and(|cfg|cfg.patterns.iter().any(|p|keys.iter().any(|key|p.keys.contains(key)))){return Err("ปุ่มลัด Auto Clicker ซ้ำกับปุ่มใน Keyboard Macro กรุณาเลือกปุ่มอื่น".into())}
   }
   #[cfg(not(windows))] let _=shortcut;
   Ok(())
@@ -51,7 +53,7 @@ fn start(settings:&KeyboardSettings,shared:Arc<Mutex<Option<KeyboardSettings>>>,
  let handle=std::thread::spawn(move||unsafe{
   for (index,key) in [run,stop].iter().enumerate(){if RegisterHotKey(std::ptr::null_mut(),index as i32+1,MOD_NOREPEAT|key.modifiers,key.key)==0{for id in 1..=index{UnregisterHotKey(std::ptr::null_mut(),id as i32);}let _=tx.send(Err("ปุ่มลัด Keyboard ถูกใช้งานอยู่ หรือ Windows ไม่อนุญาต".to_string()));return}}
   if tx.send(Ok(GetCurrentThreadId())).is_err(){for id in 1..=2{UnregisterHotKey(std::ptr::null_mut(),id);}return}
-  let mut msg=MSG::default();while GetMessageW(&mut msg,std::ptr::null_mut(),0,0)>0{if msg.message!=WM_HOTKEY{continue}if msg.wParam==2{if automation.status().mode=="playing"{automation.stop()}continue}if msg.wParam!=1||automation.status().mode!="idle"{continue}
+  let mut msg=MSG::default();while GetMessageW(&mut msg,std::ptr::null_mut(),0,0)>0{if msg.message!=WM_HOTKEY||crate::macro_hotkeys::shortcut_capture::capture_active(){continue}if msg.wParam==2{if automation.status().mode=="playing"{automation.stop()}continue}if msg.wParam!=1||automation.status().mode!="idle"{continue}
    if let Some(cfg)=shared.lock().ok().and_then(|v|v.clone()){let mut trigger=vec![cfg.run.key as i32];if cfg.run.modifiers&1!=0{trigger.push(18)}if cfg.run.modifiers&2!=0{trigger.push(17)}if cfg.run.modifiers&4!=0{trigger.push(16)}if let Err(e)=automation.start_patterns_shortcut(&cfg.patterns,cfg.repeats,cfg.delay_ms,trigger){automation.set_error(Some(e))}}
   }for id in 1..=2{UnregisterHotKey(std::ptr::null_mut(),id);}
  });
@@ -117,15 +119,15 @@ mod tests{
  use super::*;
  fn png_icon(width:u32,height:u32)->String{use base64::Engine;let mut png=std::io::Cursor::new(Vec::new());image::DynamicImage::new_rgba8(width,height).write_to(&mut png,image::ImageFormat::Png).unwrap();format!("data:image/png;base64,{}",base64::engine::general_purpose::STANDARD.encode(png.into_inner()))}
  #[test]fn keyboard_file_preserves_repeated_keys_and_validates_shortcuts(){
-  let file=KeyboardFile{version:1,patterns:vec![SavedPattern{pattern:KeyPattern{keys:vec![162,65,65],delay_ms:10,hold_ms:20, ..Default::default()},shortcut:Some(Shortcut{key:112,modifiers:0}),name:String::new(),icon:None}]};
+  let file=KeyboardFile{version:1,patterns:vec![SavedPattern{pattern:KeyPattern{keys:vec![162,65,65],delay_ms:10,hold_ms:20, ..Default::default()},shortcut:Some(Shortcut{key:112,modifiers:0, keys: Default::default(), hid: None}),name:String::new(),icon:None}]};
   validate_file(&file).unwrap();let bytes=serde_json::to_vec(&file).unwrap();let decoded:KeyboardFile=serde_json::from_slice(&bytes).unwrap();validate_file(&decoded).unwrap();assert_eq!(decoded.patterns[0].pattern.keys,vec![162,65,65]);
   let invalid=KeyboardFile{version:9,patterns:decoded.patterns};assert!(validate_file(&invalid).is_err());
  }
- #[test]fn keyboard_settings_reject_duplicate_shortcuts(){let macros=MacroHotkeys::default();let key=Shortcut{key:116,modifiers:0};let settings=KeyboardSettings{run:key,stop:key,patterns:vec![],repeats:1,delay_ms:0};assert!(settings.validate(&macros).is_err())}
+ #[test]fn keyboard_settings_reject_duplicate_shortcuts(){let macros=MacroHotkeys::default();let key=Shortcut{key:116,modifiers:0, keys: Default::default(), hid: None};let settings=KeyboardSettings{run:key,stop:key,patterns:vec![],repeats:1,delay_ms:0};assert!(settings.validate(&macros).is_err())}
  #[test]fn keyboard_json_file_roundtrip_does_not_overwrite_existing_files(){
   let path=std::env::temp_dir().join(format!("kutilities-keyboard-{}-{}.json",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
   struct Cleanup(std::path::PathBuf);impl Drop for Cleanup{fn drop(&mut self){let _=std::fs::remove_file(&self.0);}}let _cleanup=Cleanup(path.clone());let name=path.to_str().unwrap().to_string();
-  let icon=png_icon(2,2);let items=vec![SavedPattern{pattern:KeyPattern{keys:vec![65,66],delay_ms:30,hold_ms:10,hold_first:true,steps:vec![kutilities_automation::KeyStep{delay_ms:2,hold_ms:3},kutilities_automation::KeyStep{delay_ms:4,hold_ms:5}]},shortcut:Some(Shortcut{key:112,modifiers:0}),name:"ทดสอบ".into(),icon:Some(icon.clone())}];
+  let icon=png_icon(2,2);let items=vec![SavedPattern{pattern:KeyPattern{keys:vec![65,66],delay_ms:30,hold_ms:10,hold_first:true,steps:vec![kutilities_automation::KeyStep{delay_ms:2,hold_ms:3},kutilities_automation::KeyStep{delay_ms:4,hold_ms:5}]},shortcut:Some(Shortcut{key:112,modifiers:0, keys: Default::default(), hid: None}),name:"ทดสอบ".into(),icon:Some(icon.clone())}];
   save_keyboard_patterns(name.clone(),items.clone()).unwrap();assert!(save_keyboard_patterns(name.clone(),items).is_err());let restored=load_keyboard_patterns(name).unwrap();assert_eq!(restored[0].pattern.keys,vec![65,66]);assert!(restored[0].pattern.hold_first);assert_eq!(restored[0].pattern.steps[1].hold_ms,5);assert_eq!(restored[0].shortcut.unwrap().key,112);assert_eq!(restored[0].name,"ทดสอบ");assert_eq!(restored[0].icon.as_deref(),Some(icon.as_str()));
  }
  #[test]fn pattern_metadata_roundtrips_and_old_files_remain_compatible(){
@@ -140,7 +142,7 @@ mod tests{
  #[test]fn keyboard_listener_starts_and_stops_without_sending_input(){
   if std::env::var_os("KUTILITIES_TEST_GLOBAL_HOTKEY").is_none(){return}
   use windows_sys::Win32::UI::WindowsAndMessaging::{PostThreadMessageW,WM_HOTKEY};
-  let run=Shortcut{key:0x87,modifiers:2};let stop=Shortcut{key:0x86,modifiers:2};
+  let run=Shortcut{key:0x87,modifiers:2, keys: Default::default(), hid: None};let stop=Shortcut{key:0x86,modifiers:2, keys: Default::default(), hid: None};
   let settings=KeyboardSettings{run,stop,patterns:vec![KeyPattern{keys:vec![65,65],delay_ms:60_000,hold_ms:10, ..Default::default()}],repeats:1,delay_ms:0};
   let shared=Arc::new(Mutex::new(Some(settings.clone())));let automation=Arc::new(Automation::default());
   let listener=start(&settings,shared,Arc::clone(&automation)).unwrap();let id=listener.id;let mut slot=Some(listener);

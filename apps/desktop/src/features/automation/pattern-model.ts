@@ -1,6 +1,6 @@
 import { selectableKeyCodes } from "./keyboard-layout.ts";
-import { isSupportedShortcut } from "./shortcut-keys.ts";
-export type Shortcut={key:number;modifiers:number};
+import { isValidChord, type HidButton } from "./shortcut-keys.ts";
+export type Shortcut={key:number;modifiers:number;keys?:number[];hid?:HidButton|null};
 export type StepTiming={delay:string;hold:string};
 export type Pattern={id:string;name?:string;icon?:string|null;keys:number[];delay:string;hold:string;shortcut:Shortcut|null;holdFirst?:boolean;steps?:StepTiming[]};
 export type PatternInput={keys:number[];delayMs:number;holdMs:number;holdFirst:boolean;steps:{delayMs:number;holdMs:number}[]};
@@ -8,7 +8,7 @@ export type SavedPattern=PatternInput&{shortcut:Shortcut|null;name?:string;icon?
 export const newPattern=():Pattern=>({id:`${Date.now()}-${Math.random().toString(36).slice(2)}`,name:"",icon:null,keys:[],delay:"0",hold:"100",shortcut:null,holdFirst:false,steps:[]});
 export function isPatternIcon(value:unknown):value is string{return typeof value==="string"&&value.length<=32768&&/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(value)}
 export function patternMetadata(value:{name?:unknown;icon?:unknown}):{name:string;icon:string|null}{return {name:typeof value.name==="string"?Array.from(value.name).slice(0,80).join(""):"",icon:isPatternIcon(value.icon)?value.icon:null}}
-export const isShortcut=(v:unknown):v is Shortcut=>{const s=v as Shortcut;return !!s&&Number.isInteger(s.key)&&isSupportedShortcut(s.key,s.modifiers)};
+export const isShortcut=(v:unknown):v is Shortcut=>{const s=v as Shortcut;return !!s&&Number.isInteger(s.key)&&isValidChord(s)};
 export function compilePatterns(patterns:Pattern[],reserved:number[]=[]):PatternInput[]{
  if(!patterns.length||patterns.length>100)throw new Error("ต้องมีแพตเทิร์น 1–100 ชุด");
  const allowed=new Set(selectableKeyCodes);let total=0;

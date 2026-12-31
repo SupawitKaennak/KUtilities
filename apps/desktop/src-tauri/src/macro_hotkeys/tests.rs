@@ -9,7 +9,7 @@ fn pattern_shortcuts_validate_individual_bindings_and_collisions() {
     let first = PatternBinding {
         shortcut: Shortcut {
             key: 116,
-            modifiers: 0,
+            modifiers: 0, keys: Default::default(), hid: None
         },
         pattern: KeyPattern {
             keys: vec![162, 65],
@@ -36,51 +36,46 @@ fn pattern_shortcuts_validate_individual_bindings_and_collisions() {
 #[test]
 fn validates_keys() {
     for key in [33, 38, 45, 46, 96, 105, 106, 107, 109, 110, 111, 124, 135] {
-        assert!(Shortcut { key, modifiers: 0 }.valid(), "key {key}");
+        assert!(Shortcut { key, modifiers: 0, keys: Default::default(), hid: None }.valid(), "key {key}");
     }
     assert!(
         !Shortcut {
             key: 123,
-            modifiers: 0
-        }
+            modifiers: 0, keys: Default::default(), hid: None}
         .valid()
     );
     assert!(
         !Shortcut {
             key: 48,
-            modifiers: 0
-        }
+            modifiers: 0, keys: Default::default(), hid: None}
         .valid()
     );
     assert!(
         Shortcut {
             key: 48,
-            modifiers: 2
-        }
+            modifiers: 2, keys: Default::default(), hid: None}
         .valid()
     );
     assert!(
         !Shortcut {
             key: 186,
-            modifiers: 0
-        }
+            modifiers: 0, keys: Default::default(), hid: None}
         .valid()
     );
     assert!(
         Shortcut {
             key: 186,
-            modifiers: 1
-        }
+            modifiers: 1, keys: Default::default(), hid: None}
         .valid()
     );
     let mut keys = MacroShortcutKeys {
         record: Shortcut {
             key: 120,
-            modifiers: 0,
+            modifiers: 0, keys: Default::default(), hid: None
         },
         play: Shortcut {
             key: 122,
-            modifiers: 0,
+            modifiers: 0, keys: Default::default(), hid: None
         },
     };
     assert!(keys.validate().is_ok());
@@ -88,7 +83,7 @@ fn validates_keys() {
     assert!(keys.validate().is_err());
     keys.play = Shortcut {
         key: 65,
-        modifiers: 0,
+        modifiers: 0, keys: Default::default(), hid: None
     };
     assert!(keys.validate().is_err());
     keys.play.modifiers = 2;
@@ -99,11 +94,11 @@ fn shortcuts_start_and_stop_recording_and_playback_without_sending_input() {
     let keys = MacroShortcutKeys {
         record: Shortcut {
             key: 120,
-            modifiers: 0,
+            modifiers: 0, keys: Default::default(), hid: None
         },
         play: Shortcut {
             key: 122,
-            modifiers: 0,
+            modifiers: 0, keys: Default::default(), hid: None
         },
     };
     let options = RecordingOptions {
@@ -167,7 +162,7 @@ fn pattern_listener_dispatches_and_releases_on_close() {
     let bindings = vec![PatternBinding {
         shortcut: Shortcut {
             key: 0x86,
-            modifiers: 2,
+            modifiers: 2, keys: Default::default(), hid: None
         },
         pattern: KeyPattern {
             keys: vec![65],
@@ -212,11 +207,11 @@ fn listener_receives_messages_and_releases() {
         [
             Shortcut {
                 key: 0x83,
-                modifiers: 2,
+                modifiers: 2, keys: Default::default(), hid: None
             },
             Shortcut {
                 key: 0x85,
-                modifiers: 1,
+                modifiers: 1, keys: Default::default(), hid: None
             },
         ],
         move |index| {
@@ -236,11 +231,11 @@ fn listener_receives_messages_and_releases() {
         keys: MacroShortcutKeys {
             record: Shortcut {
                 key: 0x83,
-                modifiers: 2,
+                modifiers: 2, keys: Default::default(), hid: None
             },
             play: Shortcut {
                 key: 0x85,
-                modifiers: 1,
+                modifiers: 1, keys: Default::default(), hid: None
             },
         },
         handle,
@@ -250,11 +245,11 @@ fn listener_receives_messages_and_releases() {
         [
             Shortcut {
                 key: 0x83,
-                modifiers: 2,
+                modifiers: 2, keys: Default::default(), hid: None
             },
             Shortcut {
                 key: 0x85,
-                modifiers: 1,
+                modifiers: 1, keys: Default::default(), hid: None
             },
         ],
         |_| {},
@@ -267,10 +262,10 @@ fn listener_receives_messages_and_releases() {
 
 #[test]
 fn mouse_shortcuts_validate_conflicts_and_are_not_recorded() {
-    let keys = MacroShortcutKeys { record: Shortcut {key: 1, modifiers: 0}, play: Shortcut {key: 5, modifiers: 2} };
+    let keys = MacroShortcutKeys { record: Shortcut {key: 1, modifiers: 0, keys: Default::default(), hid: None}, play: Shortcut {key: 5, modifiers: 2, keys: Default::default(), hid: None} };
     assert!(keys.validate().is_ok());
-    assert!(!Shortcut {key: 5, modifiers: 0}.valid_keyboard());
-    let binding = PatternBinding { shortcut: Shortcut {key: 5, modifiers: 0}, pattern: KeyPattern { keys: vec![65], delay_ms: 0, hold_ms: 10, ..Default::default() } };
+    assert!(!Shortcut {key: 5, modifiers: 0, keys: Default::default(), hid: None}.valid_keyboard());
+    let binding = PatternBinding { shortcut: Shortcut {key: 5, modifiers: 0, keys: Default::default(), hid: None}, pattern: KeyPattern { keys: vec![65], delay_ms: 0, hold_ms: 10, ..Default::default() } };
     assert!(validate_pattern_bindings(&[binding], &keys.as_bytes()).is_err());
     let mut options = RecordingOptions { keys: vec![], mouse_left:true, mouse_right:true, mouse_middle:true, mouse_move:true };
     exclude_mouse_shortcuts(&mut options, keys);
@@ -282,7 +277,7 @@ fn mouse_hook_listener_dispatches_and_can_be_released() {
     if std::env::var_os("KUTILITIES_TEST_MOUSE_HOOK").is_none() { return; }
     use windows_sys::Win32::UI::WindowsAndMessaging::{PostThreadMessageW, WM_QUIT};
     let (tx, rx) = std::sync::mpsc::channel();
-    let (id, handle) = start_listener([Shortcut{key:5,modifiers:0},Shortcut{key:6,modifiers:2}], move |action| { let _ = tx.send(action); }).unwrap();
+    let (id, handle) = start_listener([Shortcut{key:5,modifiers:0, keys: Default::default(), hid: None},Shortcut{key:6,modifiers:2, keys: Default::default(), hid: None}], move |action| { let _ = tx.send(action); }).unwrap();
     assert_ne!(unsafe { PostThreadMessageW(id, mouse_hook::MOUSE_SHORTCUT_MESSAGE, 2, 0) }, 0);
     assert_eq!(rx.recv_timeout(std::time::Duration::from_secs(2)).unwrap(), 1);
     assert_ne!(unsafe { PostThreadMessageW(id, WM_QUIT, 0, 0) }, 0);
@@ -293,15 +288,80 @@ fn mouse_hook_listener_dispatches_and_can_be_released() {
 #[test]
 fn clicker_rejects_shortcuts_used_by_mouse_and_keyboard_patterns() {
     let state=MacroHotkeys::default();
-    let binding=PatternBinding {shortcut:Shortcut{key:5,modifiers:0},pattern:KeyPattern{keys:vec![65],delay_ms:0,hold_ms:10,..Default::default()}};
+    let binding=PatternBinding {shortcut:Shortcut{key:5,modifiers:0, keys: Default::default(), hid: None},pattern:KeyPattern{keys:vec![65],delay_ms:0,hold_ms:10,..Default::default()}};
     *state.patterns.lock().unwrap()=Some(PatternListener{id:0,bindings:vec![binding],handle:std::thread::spawn(||{})});
-    assert!(state.validate_clicker_shortcut(Shortcut{key:5,modifiers:2}).is_err());
-    assert!(state.validate_clicker_shortcut(Shortcut{key:65,modifiers:2}).is_err());
-    assert!(state.validate_clicker_shortcut(Shortcut{key:6,modifiers:0}).is_ok());
+    assert!(state.validate_clicker_shortcut(Shortcut{key:5,modifiers:2, keys: Default::default(), hid: None}).is_err());
+    assert!(state.validate_clicker_shortcut(Shortcut{key:65,modifiers:2, keys: Default::default(), hid: None}).is_err());
+    assert!(state.validate_clicker_shortcut(Shortcut{key:6,modifiers:0, keys: Default::default(), hid: None}).is_ok());
     state.patterns.lock().unwrap().take().unwrap().handle.join().unwrap();
-    let keys=MacroShortcutKeys{record:Shortcut{key:5,modifiers:0},play:Shortcut{key:120,modifiers:0}};
+    let keys=MacroShortcutKeys{record:Shortcut{key:5,modifiers:0, keys: Default::default(), hid: None},play:Shortcut{key:120,modifiers:0, keys: Default::default(), hid: None}};
     *state.listener.lock().unwrap()=Some(Listener{id:0,keys,handle:std::thread::spawn(||{})});
-    assert!(state.validate_clicker_shortcut(Shortcut{key:5,modifiers:0}).is_err());
-    assert!(state.validate_clicker_shortcut(Shortcut{key:6,modifiers:0}).is_ok());
+    assert!(state.validate_clicker_shortcut(Shortcut{key:5,modifiers:0, keys: Default::default(), hid: None}).is_err());
+    assert!(state.validate_clicker_shortcut(Shortcut{key:6,modifiers:0, keys: Default::default(), hid: None}).is_ok());
     state.listener.lock().unwrap().take().unwrap().handle.join().unwrap();
+}
+
+#[test]
+fn chords_roundtrip_and_legacy_shortcuts_remain_valid() {
+    let chord: Shortcut = serde_json::from_str(r#"{"key":65,"modifiers":2,"keys":[17,5,65]}"#).unwrap();
+    assert!(chord.valid());
+    assert_eq!(chord.codes(),vec![5,17,65]);
+    let restored: Shortcut=serde_json::from_slice(&serde_json::to_vec(&chord).unwrap()).unwrap();
+    assert_eq!(chord,restored);
+    let old: Shortcut=serde_json::from_str(r#"{"key":65,"modifiers":2}"#).unwrap();
+    assert_eq!(old.codes(),vec![17,65]);
+    assert!(old.conflicts(chord));
+    assert!(serde_json::from_str::<Shortcut>(r#"{"key":65,"modifiers":0,"keys":[65,65]}"#).is_err());
+}
+
+#[test]
+fn wheel_and_dynamic_virtual_keys_roundtrip() {
+    let s:Shortcut=serde_json::from_str(r#"{"key":256,"modifiers":0,"keys":[162,256]}"#).unwrap();
+    assert!(s.valid());assert_eq!(s.codes(),vec![162,256]);
+    assert_eq!(serde_json::from_slice::<Shortcut>(&serde_json::to_vec(&s).unwrap()).unwrap(),s);
+    let opposite:Shortcut=serde_json::from_str(r#"{"key":257,"modifiers":0,"keys":[256,257]}"#).unwrap();
+    assert!(!opposite.valid());
+    let media:Shortcut=serde_json::from_str(r#"{"key":179,"modifiers":0,"keys":[179]}"#).unwrap();assert!(media.valid());
+}
+
+#[test]
+fn generic_and_specific_modifiers_detect_overlapping_shortcuts() {
+    let generic:Shortcut=serde_json::from_str(r#"{"key":17,"modifiers":0,"keys":[17]}"#).unwrap();
+    let left:Shortcut=serde_json::from_str(r#"{"key":162,"modifiers":0,"keys":[162]}"#).unwrap();
+    let right:Shortcut=serde_json::from_str(r#"{"key":163,"modifiers":0,"keys":[163]}"#).unwrap();
+    assert!(generic.conflicts(left));assert!(generic.conflicts(right));assert!(!left.conflicts(right));
+    assert!(left.reserved_codes().is_empty());
+}
+
+#[test]
+fn raw_hid_shortcuts_roundtrip_and_detect_conflicts(){
+ let json=r#"{"key":0,"modifiers":0,"keys":[],"hid":{"vendorId":4660,"productId":22136,"collectionPage":65280,"collectionUsage":1,"usagePage":9,"usage":4}}"#;
+ let s:Shortcut=serde_json::from_str(json).unwrap();assert!(s.valid());assert!(s.conflicts(s));
+ let restored:Shortcut=serde_json::from_slice(&serde_json::to_vec(&s).unwrap()).unwrap();assert_eq!(restored,s);
+ let invalid=json.replace("\"usage\":4","\"usage\":0");assert!(!serde_json::from_str::<Shortcut>(&invalid).unwrap().valid());
+}
+
+#[cfg(windows)]
+#[test]
+fn raw_hid_event_dispatches_once_per_press(){
+ if std::env::var_os("KUTILITIES_TEST_RAW_HID").is_none(){return;}
+ use windows_sys::Win32::UI::WindowsAndMessaging::{PeekMessageW,MSG,PM_NOREMOVE,PM_REMOVE};
+ let s:Shortcut=serde_json::from_str(r#"{"key":0,"modifiers":0,"keys":[],"hid":{"vendorId":1,"productId":2,"collectionPage":65280,"collectionUsage":1,"usagePage":9,"usage":4}}"#).unwrap();
+ let mut msg=MSG::default();unsafe{PeekMessageW(&mut msg,std::ptr::null_mut(),0,0,PM_NOREMOVE);}
+ let _hook=mouse_hook::MouseHook::install(&[s]).unwrap();let button=s.hid.unwrap();
+ let down=raw_hid::HidEvent{button,down:true};let up=raw_hid::HidEvent{button,down:false};
+ mouse_hook::handle_hid(down);
+ assert_ne!(unsafe{PeekMessageW(&mut msg,std::ptr::null_mut(),mouse_hook::MOUSE_SHORTCUT_MESSAGE,mouse_hook::MOUSE_SHORTCUT_MESSAGE,PM_REMOVE)},0);
+ mouse_hook::handle_hid(down);assert_eq!(unsafe{PeekMessageW(&mut msg,std::ptr::null_mut(),mouse_hook::MOUSE_SHORTCUT_MESSAGE,mouse_hook::MOUSE_SHORTCUT_MESSAGE,PM_REMOVE)},0);
+ mouse_hook::handle_hid(up);mouse_hook::handle_hid(down);
+ assert_ne!(unsafe{PeekMessageW(&mut msg,std::ptr::null_mut(),mouse_hook::MOUSE_SHORTCUT_MESSAGE,mouse_hook::MOUSE_SHORTCUT_MESSAGE,PM_REMOVE)},0);
+}
+
+#[test]
+fn raw_keyboard_identity_conflicts_with_the_same_generic_shortcut(){
+ let raw:Shortcut=serde_json::from_str(r#"{"key":0,"modifiers":0,"keys":[],"hid":{"vendorId":0,"productId":0,"collectionPage":1,"collectionUsage":6,"usagePage":7,"usage":30,"deviceId":101,"virtualKey":65}}"#).unwrap();
+ let generic:Shortcut=serde_json::from_str(r#"{"key":65,"modifiers":0,"keys":[65]}"#).unwrap();
+ let other:Shortcut=serde_json::from_str(r#"{"key":0,"modifiers":0,"keys":[],"hid":{"vendorId":0,"productId":0,"collectionPage":1,"collectionUsage":6,"usagePage":7,"usage":30,"deviceId":102,"virtualKey":65}}"#).unwrap();
+ assert!(raw.valid());assert!(raw.conflicts(generic));assert!(!raw.conflicts(other));
+ let restored:Shortcut=serde_json::from_slice(&serde_json::to_vec(&raw).unwrap()).unwrap();assert_eq!(raw,restored);
 }

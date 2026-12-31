@@ -7,16 +7,20 @@ use std::sync::{Arc, Mutex};
 pub struct ClickerSettings {
     key: u32,
     modifiers: u32,
+    #[serde(default)]
+    keys: crate::macro_hotkeys::ChordKeys,
+    #[serde(default)]
+    hid: Option<crate::macro_hotkeys::raw_hid::HidButton>,
     interval_ms: u64,
     count: u64,
     button: String,
 }
 impl ClickerSettings {
     pub(crate) fn shortcut(&self) -> crate::macro_hotkeys::Shortcut {
-        crate::macro_hotkeys::Shortcut { key: self.key, modifiers: self.modifiers }
+        crate::macro_hotkeys::Shortcut { key: self.key, modifiers: self.modifiers, keys: self.keys, hid: self.hid }
     }
     fn validate(&self) -> Result<(), String> {
-        if !(crate::macro_hotkeys::Shortcut { key: self.key, modifiers: self.modifiers }).valid()
+        if !(crate::macro_hotkeys::Shortcut { key: self.key, modifiers: self.modifiers, keys: self.keys, hid: self.hid }).valid()
             || !(1..=60_000).contains(&self.interval_ms)
             || !(1..=10_000).contains(&self.count)
             || !["left", "right"].contains(&self.button.as_str())
@@ -29,13 +33,13 @@ impl ClickerSettings {
 #[derive(Default)]
 pub struct ClickerHotkey {
     #[cfg(windows)]
-    thread: Mutex<Option<(u32, u32, u32, std::thread::JoinHandle<()>)>>,
+    thread: Mutex<Option<(u32, crate::macro_hotkeys::Shortcut, std::thread::JoinHandle<()>)>>,
     #[cfg(windows)]
     settings: Arc<Mutex<Option<ClickerSettings>>>,
 }
 #[cfg(windows)]
-fn register_listener<F: FnMut() + Send + 'static>(key:u32,modifiers:u32,mut on_hotkey:F) -> Result<(u32,std::thread::JoinHandle<()>),String> {
-    crate::macro_hotkeys::start_shortcut_listener(vec![crate::macro_hotkeys::Shortcut {key,modifiers}], move |_| on_hotkey())
+fn register_listener<F: FnMut() + Send + 'static>(shortcut:crate::macro_hotkeys::Shortcut,mut on_hotkey:F) -> Result<(u32,std::thread::JoinHandle<()>),String> {
+    crate::macro_hotkeys::start_shortcut_listener(vec![shortcut], move |_| on_hotkey())
 }
 #[cfg(windows)]
 #[tauri::command]
@@ -54,16 +58,15 @@ pub fn configure_clicker_hotkey(
     let mut current = state.thread.lock().map_err(|e| e.to_string())?;
     if current
         .as_ref()
-        .is_some_and(|(_, key, mods, _)| *key == settings.key && *mods == settings.modifiers)
+        .is_some_and(|(_, shortcut, _)| *shortcut == settings.shortcut())
     {
         *state.settings.lock().map_err(|e| e.to_string())? = Some(settings);
         return Ok(());
     }
     let shared = Arc::clone(&state.settings);
     let automation = Arc::clone(&automation);
-    let key = settings.key;
-    let modifiers = settings.modifiers;
-    let (id, handle) = register_listener(key, modifiers, move || {
+    let shortcut = settings.shortcut();
+    let (id, handle) = register_listener(shortcut, move || {
         let settings = shared.lock().ok().and_then(|v| v.clone());
         if let Some(settings) = settings {
             match automation.status().mode {
@@ -82,7 +85,7 @@ pub fn configure_clicker_hotkey(
             }
         }
     })?;
-    if let Some((old, _, _, _)) = current.as_ref() {
+    if let Some((old, _, _)) = current.as_ref() {
         if unsafe { PostThreadMessageW(*old, WM_QUIT, 0, 0) } == 0 {
             unsafe {
                 PostThreadMessageW(id, WM_QUIT, 0, 0);
@@ -91,13 +94,13 @@ pub fn configure_clicker_hotkey(
             return Err("ไม่สามารถปิดปุ่มลัดเดิมได้".into());
         }
     }
-    if let Some((_, _, _, old_handle)) = current.take() {
+    if let Some((_, _, old_handle)) = current.take() {
         old_handle
             .join()
             .map_err(|_| "ปิดปุ่มลัดเดิมไม่สำเร็จ".to_string())?;
     }
     *state.settings.lock().map_err(|e| e.to_string())? = Some(settings);
-    *current = Some((id, key, modifiers, handle));
+    *current = Some((id, shortcut, handle));
     Ok(())
 }
 impl ClickerHotkey {
@@ -110,12 +113,12 @@ impl ClickerHotkey {
         {
             use windows_sys::Win32::UI::WindowsAndMessaging::{PostThreadMessageW, WM_QUIT};
             let mut current = self.thread.lock().map_err(|e| e.to_string())?;
-            if let Some((id, _, _, _)) = current.as_ref() {
+            if let Some((id, _, _)) = current.as_ref() {
                 if unsafe { PostThreadMessageW(*id, WM_QUIT, 0, 0) } == 0 {
                     return Err("ไม่สามารถปิดปุ่มลัดได้".into());
                 }
                 *self.settings.lock().map_err(|e| e.to_string())? = None;
-                let (_, _, _, handle) = current.take().unwrap();
+                let (_, _, handle) = current.take().unwrap();
                 handle.join().map_err(|_| "ปิดปุ่มลัดไม่สำเร็จ".to_string())?;
             }
         }
@@ -145,6 +148,8 @@ mod tests {
         ClickerSettings {
             key: 117,
             modifiers: 0,
+            keys: Default::default(),
+            hid: None,
             interval_ms: 500,
             count: 10,
             button: "left".into(),
@@ -159,7 +164,7 @@ mod tests {
         use windows_sys::Win32::UI::WindowsAndMessaging::{PostThreadMessageW, WM_HOTKEY, WM_QUIT};
         let (tx, rx) = std::sync::mpsc::channel();
         // Numpad 0 with all modifiers tests a newly supported shortcut.
-        let (id, handle) = register_listener(0x60, 7, move || {
+        let (id, handle) = register_listener(crate::macro_hotkeys::Shortcut{key:0x60,modifiers:7,keys:Default::default(), hid: None}, move || {
             let _ = tx.send(());
         })
         .unwrap();
@@ -179,10 +184,10 @@ mod tests {
         }
         use windows_sys::Win32::UI::WindowsAndMessaging::{PostThreadMessageW, WM_QUIT};
         let state = ClickerHotkey::default();
-        let (id, handle) = register_listener(0x87, 7, || {}).unwrap();
-        *state.thread.lock().unwrap() = Some((id, 0x87, 7, handle));
+        let (id, handle) = register_listener(crate::macro_hotkeys::Shortcut{key:0x87,modifiers:7,keys:Default::default(), hid: None}, || {}).unwrap();
+        *state.thread.lock().unwrap() = Some((id, crate::macro_hotkeys::Shortcut{key:0x87,modifiers:7,keys:Default::default(), hid: None}, handle));
         state.disable().unwrap();
-        let (id, handle) = register_listener(0x87, 7, || {}).unwrap();
+        let (id, handle) = register_listener(crate::macro_hotkeys::Shortcut{key:0x87,modifiers:7,keys:Default::default(), hid: None}, || {}).unwrap();
         assert_ne!(unsafe { PostThreadMessageW(id, WM_QUIT, 0, 0) }, 0);
         handle.join().unwrap();
     }
@@ -192,7 +197,7 @@ mod tests {
         if std::env::var_os("KUTILITIES_TEST_MOUSE_HOOK").is_none() { return; }
         use windows_sys::Win32::UI::WindowsAndMessaging::{PostThreadMessageW, WM_APP, WM_QUIT};
         let (tx, rx) = std::sync::mpsc::channel();
-        let (id, handle) = register_listener(5, 0, move || { let _ = tx.send(()); }).unwrap();
+        let (id, handle) = register_listener(crate::macro_hotkeys::Shortcut{key:5,modifiers:0,keys:Default::default(), hid: None}, move || { let _ = tx.send(()); }).unwrap();
         assert_ne!(unsafe { PostThreadMessageW(id, WM_APP + 0x47, 1, 0) }, 0);
         assert!(rx.recv_timeout(std::time::Duration::from_secs(2)).is_ok());
         assert_ne!(unsafe { PostThreadMessageW(id, WM_QUIT, 0, 0) }, 0);

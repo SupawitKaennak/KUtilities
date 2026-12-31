@@ -8,7 +8,7 @@ import { projectMousePath, type MousePathPoint } from "./mouse-path";
 import { compilePatterns, isShortcut, loadPatterns, newPattern, patternMetadata, type Pattern, type SavedPattern, type Shortcut } from "./pattern-model";
 import { useAutoHotkey } from "./use-auto-hotkey";
 import { ShortcutRow } from "./ShortcutRow";
-import { isMouseShortcut } from "./shortcut-keys";
+import { isMouseShortcut, chordKeys, chordIdentity } from "./shortcut-keys";
 import PatternEditor from "./PatternEditor";
 import ClickerPanel from "./ClickerPanel";
 import InputTester from "./InputTester";
@@ -17,7 +17,7 @@ type RecordOptions={keys:number[];mouseLeft:boolean;mouseRight:boolean;mouseMidd
 type Status={mode:string;completed:number;revision:number;events:number;error:string|null};
 type MouseKeys={record:Shortcut;play:Shortcut};
 const mouseDefaults:MouseKeys={record:{key:0,modifiers:0},play:{key:0,modifiers:0}};
-function loadKeys<T extends Record<string,Shortcut>>(key:string,defaults:T):T{try{const raw=JSON.parse(localStorage.getItem(key)??"null");if(raw){for(const k of Object.keys(defaults))if(typeof raw[k]==="number")raw[k]={key:raw[k],modifiers:0};const values=Object.keys(defaults).map(k=>raw[k]);if(values.every(v=>isShortcut(v)||(v&&v.key===0&&Number.isInteger(v.modifiers)&&v.modifiers>=0&&v.modifiers<=7))&&new Set(values.filter(v=>v.key!==0).map(v=>`${v.key}:${v.modifiers}`)).size===values.filter(v=>v.key!==0).length)return Object.fromEntries(Object.keys(defaults).map(k=>[k,raw[k]])) as T}}catch{}return defaults}
+function loadKeys<T extends Record<string,Shortcut>>(key:string,defaults:T):T{try{const raw=JSON.parse(localStorage.getItem(key)??"null");if(raw){for(const k of Object.keys(defaults))if(typeof raw[k]==="number")raw[k]={key:raw[k],modifiers:0};const values=Object.keys(defaults).map(k=>raw[k]);if(values.every(v=>isShortcut(v)||(v&&v.key===0&&Number.isInteger(v.modifiers)&&v.modifiers>=0&&v.modifiers<=7))&&new Set(values.filter(v=>isShortcut(v)).map(v=>chordIdentity(v))).size===values.filter(v=>isShortcut(v)).length)return Object.fromEntries(Object.keys(defaults).map(k=>[k,raw[k]])) as T}}catch{}return defaults}
 function loadOptions():RecordOptions{try{const value=JSON.parse(localStorage.getItem("kutilities-macro-options")??"null");if(value&&typeof value==="object")return {keys:[],mouseLeft:!!value.mouseLeft,mouseRight:!!value.mouseRight,mouseMiddle:!!value.mouseMiddle,mouseMove:!!value.mouseMove}}catch{}return {keys:[],mouseLeft:true,mouseRight:true,mouseMiddle:false,mouseMove:true}}
 function integer(value:string,min:number,max:number){const n=Number(value);return value.trim()&&Number.isInteger(n)&&n>=min&&n<=max?n:null}
 function MouseTrail({points}:{points:MousePathPoint[]}){
@@ -43,13 +43,13 @@ export default function MacroPanel({initialSection="keyboard"}:{initialSection?:
  const disabled=busy||status.mode!=="idle",idle=!disabled;
  useEffect(()=>{let done=false;let timer:ReturnType<typeof setTimeout>;const tick=async()=>{try{const value=await callRef.current<Status>("automation_status");if(!done){setStatus(value);if(value.mode==="idle"&&value.revision!==pathRevision.current){const points=await callRef.current<MousePathPoint[]>("macro_mouse_path");if(!done){setMousePath(points);pathRevision.current=value.revision}}}}catch(e){if(!done)setError(String(e))}if(!done)timer=setTimeout(tick,300)};void tick();return()=>{done=true;clearTimeout(timer)}},[]);
  useEffect(()=>{try{localStorage.setItem("kutilities-macro-patterns",JSON.stringify(patterns));localStorage.setItem("kutilities-macro-shortcuts",JSON.stringify(mouseKeys));localStorage.setItem("kutilities-keyboard-repeats",keyboardRepeats);localStorage.setItem("kutilities-keyboard-delay",keyboardDelay);localStorage.setItem("kutilities-macro-repeats",mouseRepeats);localStorage.setItem("kutilities-macro-delay",mouseDelay);localStorage.setItem("kutilities-macro-options",JSON.stringify(options))}catch{setError(t("ไม่สามารถบันทึกการตั้งค่าได้"))}},[patterns,mouseKeys,keyboardRepeats,keyboardDelay,mouseRepeats,mouseDelay,options]);
- const reserved=[...Object.values(mouseKeys).map(v=>v.key),...patterns.flatMap(p=>p.shortcut?[p.shortcut.key]:[])];
+ const reserved=[...Object.values(mouseKeys).flatMap(chordKeys),...patterns.flatMap(p=>chordKeys(p.shortcut))].filter(key=>key!==0&&![16,17,18,160,161,162,163,164,165].includes(key));
  let patternError="";try{compilePatterns(patterns,reserved)}catch(e){patternError=String(e)}
  const kr=integer(keyboardRepeats,1,100),kd=integer(keyboardDelay,0,60000),mr=integer(mouseRepeats,1,100),md=integer(mouseDelay,0,60000);
- const mouseShortcutUsed=Object.values(mouseKeys).some(v=>isMouseShortcut(v.key))||patterns.some(p=>p.shortcut&&isMouseShortcut(p.shortcut.key));
- const mouseValidation=Object.values(mouseKeys).some(v=>!isShortcut(v))||new Set(Object.values(mouseKeys).map(v=>`${v.key}:${v.modifiers}`)).size!==2||mr===null||md===null?t("ตรวจสอบปุ่มลัด จำนวนรอบ และช่วงพัก"):"";
+ const mouseShortcutUsed=Object.values(mouseKeys).some(v=>chordKeys(v).some(isMouseShortcut))||patterns.some(p=>p.shortcut&&chordKeys(p.shortcut).some(isMouseShortcut));
+ const mouseValidation=Object.values(mouseKeys).some(v=>!isShortcut(v))||new Set(Object.values(mouseKeys).map(v=>chordIdentity(v))).size!==2||mr===null||md===null?t("ตรวจสอบปุ่มลัด จำนวนรอบ และช่วงพัก"):"";
  const mouseAuto=useAutoHotkey("configure_macro_hotkeys","disable_macro_hotkeys",{keys:mouseKeys,params:{options,repeats:mr??1,delayMs:md??0}},testing?t("ปุ่มลัดหยุดชั่วคราวระหว่างทดสอบ"):mouseValidation,idle);
- let bindings:{shortcut:Shortcut;pattern:ReturnType<typeof compilePatterns>[number]}[]=[],bindingsError="";try{bindings=patterns.flatMap(p=>p.shortcut&&p.keys.length?[{shortcut:p.shortcut,pattern:compilePatterns([p],reserved)[0]}]:[]);if(bindings.some(b=>!isShortcut(b.shortcut))||new Set(bindings.map(b=>`${b.shortcut.key}:${b.shortcut.modifiers}`)).size!==bindings.length)throw new Error(t("ปุ่มลัด Pattern ต้องไม่ซ้ำกัน"))}catch(e){bindingsError=String(e)}
+ let bindings:{shortcut:Shortcut;pattern:ReturnType<typeof compilePatterns>[number]}[]=[],bindingsError="";try{bindings=patterns.flatMap(p=>p.shortcut&&p.keys.length?[{shortcut:p.shortcut,pattern:compilePatterns([p],reserved)[0]}]:[]);if(bindings.some(b=>!isShortcut(b.shortcut))||new Set(bindings.map(b=>chordIdentity(b.shortcut))).size!==bindings.length)throw new Error(t("ปุ่มลัด Pattern ต้องไม่ซ้ำกัน"))}catch(e){bindingsError=String(e)}
  const patternValidation=bindingsError||(kr===null||kd===null?t("ตรวจสอบจำนวนรอบและช่วงพัก Keyboard"):"");
  const patternAuto=useAutoHotkey("configure_pattern_shortcuts","disable_pattern_shortcuts",{bindings,repeats:kr??1,delayMs:kd??0},testing?t("ปุ่มลัดหยุดชั่วคราวระหว่างทดสอบ"):patternValidation,idle);
  const changeTesting=async(next:boolean)=>{

@@ -39,6 +39,7 @@ pub(crate) fn builder() -> tauri::Builder<tauri::Wry> {
         .manage(hotkey::Hotkey::default())
         .manage(clicker_hotkey::ClickerHotkey::default())
         .manage(macro_hotkeys::MacroHotkeys::default())
+        .manage(macro_hotkeys::ShortcutCapture::default())
         .manage(keyboard_hotkeys::KeyboardHotkeys::default())
         .manage(std::sync::Arc::new(
             kutilities_automation::Automation::default(),
@@ -109,6 +110,9 @@ pub(crate) fn builder() -> tauri::Builder<tauri::Wry> {
             keyboard_hotkeys::disable_keyboard_hotkeys,
             keyboard_hotkeys::save_keyboard_patterns,
             keyboard_hotkeys::load_keyboard_patterns,
+            macro_hotkeys::shortcut_capture::begin_shortcut_capture,
+            macro_hotkeys::shortcut_capture::poll_shortcut_capture,
+            macro_hotkeys::shortcut_capture::end_shortcut_capture,
             macro_hotkeys::configure_macro_hotkeys,
             macro_hotkeys::enable_macro_hotkeys,
             macro_hotkeys::update_macro_hotkey_params,

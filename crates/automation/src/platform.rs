@@ -68,7 +68,7 @@ pub(super) fn send_key(key: u8, down: bool) {
     let flags =
         if down { 0 } else { KEYEVENTF_KEYUP } | if extended { KEYEVENTF_EXTENDEDKEY } else { 0 };
     unsafe {
-        keybd_event(key, 0, flags, 0);
+        keybd_event(key, 0, flags, crate::SYNTHETIC_INPUT_TAG);
     }
 }
 #[cfg(windows)]
@@ -87,6 +87,7 @@ pub(super) fn mouse_button(button: u8, down: bool) -> Result<(), String> {
         Anonymous: INPUT_0 {
             mi: MOUSEINPUT {
                 dwFlags: flag,
+                dwExtraInfo: crate::SYNTHETIC_INPUT_TAG,
                 ..Default::default()
             },
         },
@@ -109,6 +110,7 @@ pub(super) fn click(right: bool) -> Result<(), String> {
         Anonymous: INPUT_0 {
             mi: MOUSEINPUT {
                 dwFlags: flag,
+                dwExtraInfo: crate::SYNTHETIC_INPUT_TAG,
                 ..Default::default()
             },
         },

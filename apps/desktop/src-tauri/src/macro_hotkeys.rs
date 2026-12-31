@@ -3,15 +3,62 @@ use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex};
 
 mod mouse_hook;
+pub(crate) mod raw_hid;
+pub(crate) mod shortcut_capture;
+pub(crate) use shortcut_capture::ShortcutCapture;
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub struct Shortcut {
     pub key: u32,
     pub modifiers: u32,
+    #[serde(default, skip_serializing_if = "ChordKeys::is_empty")]
+    pub keys: ChordKeys,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hid: Option<raw_hid::HidButton>,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ChordKeys([u64; 5]);
+impl ChordKeys {
+    fn is_empty(&self) -> bool { self.0 == [0; 5] }
+    fn contains(&self, key: u32) -> bool { key < 258 && (self.0[key as usize / 64] & (1 << (key % 64))) != 0 }
+    fn insert(&mut self, key: u32) -> bool { if key == 0 || key >= 258 || self.contains(key) { return false; } self.0[key as usize / 64] |= 1 << (key % 64); true }
+    fn values(self) -> Vec<u16> { (1..=257).filter(|&k| self.contains(k)).map(|k| k as u16).collect() }
+}
+impl Serialize for ChordKeys {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> { self.values().serialize(serializer) }
+}
+impl<'de> Deserialize<'de> for ChordKeys {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let values = Vec::<u32>::deserialize(deserializer)?;
+        let mut keys = Self::default();
+        for value in values { if !keys.insert(value) { return Err(serde::de::Error::custom("duplicate or invalid shortcut key")); } }
+        Ok(keys)
+    }
 }
 impl Shortcut {
-    pub(crate) fn is_mouse(self) -> bool { matches!(self.key, 1 | 2 | 4 | 5 | 6) }
-    pub(crate) fn valid(self) -> bool { self.modifiers & !7 == 0 && (self.is_mouse() || self.valid_keyboard()) }
+    pub(crate) fn is_mouse(self) -> bool { self.codes().iter().any(|k| matches!(k, 1 | 2 | 4 | 5 | 6 | 256 | 257)) }
+    pub(crate) fn codes(self) -> Vec<u16> {
+        if !self.keys.is_empty() { return self.keys.values(); }
+        let mut keys = Vec::new();
+        if self.modifiers & 2 != 0 { keys.push(17); }
+        if self.modifiers & 4 != 0 { keys.push(16); }
+        if self.modifiers & 1 != 0 { keys.push(18); }
+        if self.key > 0 && self.key < 258 { keys.push(self.key as u16); }
+        keys.sort_unstable(); keys.dedup(); keys
+    }
+    pub(crate) fn reserved_codes(self) -> Vec<u8> { self.codes().into_iter().filter(|k| *k < 256 && !matches!(*k, 16..=18 | 160..=165)).map(|k| k as u8).collect() }
+    pub(crate) fn conflicts(self, other: Self) -> bool {
+        let a = self.codes(); let b = other.codes();
+        fn family(key:u16)->u16 { match key {160|161=>16,162|163=>17,164|165=>18,_=>key} }
+        fn same(a:u16,b:u16)->bool { a==b || (family(a)==family(b) && (matches!(a,16..=18)||matches!(b,16..=18))) }
+        let raw_vs_generic=|raw:Self,generic:Self| raw.hid.filter(|h|h.is_raw_keyboard()).and_then(|h|h.virtual_key).is_some_and(|vk|generic.hid.is_none_or(|h|!h.is_raw_keyboard()) && generic.codes().iter().any(|k|same(vk,*k)));
+        self.hid.is_some_and(|button|other.hid==Some(button)) || raw_vs_generic(self,other) || raw_vs_generic(other,self) || (!a.is_empty() && !b.is_empty() && (a.iter().all(|x|b.iter().any(|y|same(*x,*y))) || b.iter().all(|x|a.iter().any(|y|same(*x,*y))) || a.iter().any(|x| !matches!(family(*x),16..=18) && b.contains(x))))
+    }
+    pub(crate) fn valid(self) -> bool {
+        if self.hid.is_some_and(|v|v.usage==0) {return false;}
+        if !self.keys.is_empty() || self.hid.is_some() { let codes = self.codes(); return self.modifiers & !7 == 0 && !codes.contains(&7) && !(codes.contains(&256) && codes.contains(&257)); }
+        self.modifiers & !7 == 0 && (self.is_mouse() || self.valid_keyboard())
+    }
     pub(crate) fn valid_keyboard(self) -> bool {
         let standalone = matches!(self.key, 33..=40 | 45..=46 | 96..=107 | 109..=122 | 124..=135);
         let with_modifier = matches!(self.key, 8 | 9 | 13 | 27 | 32 | 48..=57 | 65..=90 | 186..=192 | 219..=222);
@@ -30,18 +77,13 @@ impl MacroShortcutKeys {
     fn validate(self) -> Result<(), String> {
         let keys = self.values();
         if keys.iter().any(|key| !key.valid())
-            || keys[0] == keys[1]
+            || keys[0].conflicts(keys[1])
         {
-            return Err("เลือกปุ่มลัดที่ไม่ซ้ำกัน และใช้ Ctrl, Shift หรือ Alt กับปุ่มที่ต้องใช้ Modifier".into());
+            return Err("เลือกชุดปุ่มลัดที่ไม่ซ้ำหรือทับซ้อนกัน".into());
         }
         Ok(())
     }
-    fn as_bytes(self) -> [u8; 2] {
-        [
-            self.record.key as u8,
-            self.play.key as u8,
-        ]
-    }
+    fn as_bytes(self) -> Vec<u8> { self.values().into_iter().flat_map(Shortcut::reserved_codes).collect() }
 }
 #[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -84,17 +126,17 @@ fn validate_pattern_playback(repeats: u32, delay_ms: u64) -> Result<(), String> 
 fn validate_pattern_bindings(bindings: &[PatternBinding], reserved: &[u8]) -> Result<(), String> {
     if bindings.is_empty() || bindings.len() > 100 { return Err("เลือกปุ่มลัด Pattern อย่างน้อยหนึ่งชุด (สูงสุด 100 ชุด)".into()); }
     for (index, binding) in bindings.iter().enumerate() {
-        if !binding.shortcut.valid() || bindings[..index].iter().any(|item| item.shortcut == binding.shortcut) {
-            return Err("ปุ่มลัด Pattern ต้องไม่ซ้ำกัน และปุ่มบางชนิดต้องใช้ Ctrl, Shift หรือ Alt".into());
+        if !binding.shortcut.valid() || bindings[..index].iter().any(|item| item.shortcut.conflicts(binding.shortcut)) {
+            return Err("ชุดปุ่มลัด Pattern ต้องไม่ซ้ำหรือทับซ้อนกัน".into());
         }
         Automation::validate_key_pattern(&binding.pattern)?;
-        if reserved.contains(&(binding.shortcut.key as u8)) {
+        if binding.shortcut.reserved_codes().iter().any(|key| reserved.contains(key)) {
             return Err("ปุ่มลัด Pattern ซ้ำกับปุ่มลัด Macro กรุณาเปลี่ยนปุ่ม".into());
         }
         if binding.pattern.keys.iter().any(|key| reserved.contains(key)) {
             return Err("Pattern มีปุ่มที่ใช้เป็นปุ่มลัด Macro กรุณาเปลี่ยนปุ่มก่อน".into());
         }
-        if binding.pattern.keys.iter().any(|key| bindings.iter().any(|item| item.shortcut.key == *key as u32)) {
+        if binding.pattern.keys.iter().any(|key| bindings.iter().any(|item| item.shortcut.reserved_codes().contains(key))) {
             return Err("Pattern มีปุ่มเดียวกับปุ่มลัด Pattern กรุณาเปลี่ยนปุ่มลัดหรือปุ่มใน Pattern".into());
         }
     }
@@ -130,7 +172,7 @@ pub fn configure_macro_hotkeys(keys:MacroShortcutKeys,params:MacroShortcutParams
         let _shared_guard=state.lock_shortcut_config()?;
         let _guard=state.configure_lock.lock().map_err(|e|e.to_string())?;
         let _pattern_guard=state.pattern_configure_lock.lock().map_err(|e|e.to_string())?;
-        if clicker.active_settings()?.is_some_and(|v| keys.values().iter().any(|key| key.key == v.shortcut().key)) {
+        if clicker.active_settings()?.is_some_and(|v| keys.values().iter().any(|key| key.conflicts(v.shortcut()))) {
             return Err("ปุ่มลัด Mouse Pattern ซ้ำกับ Auto Clicker กรุณาเลือกปุ่มอื่น".into());
         }
         state.validate_macro_against_patterns(keys)?;
@@ -148,13 +190,13 @@ impl MacroHotkeys {
         self.shortcut_config_lock.lock().map_err(|e|e.to_string())
     }
     pub(crate) fn validate_clicker_shortcut(&self, shortcut: Shortcut) -> Result<(), String> {
-        if self.active_keys()?.is_some_and(|keys| keys.values().iter().any(|key| key.key == shortcut.key)) {
+        if self.active_keys()?.is_some_and(|keys| keys.values().iter().any(|key| key.conflicts(shortcut))) {
             return Err("ปุ่มลัด Auto Clicker ซ้ำกับ Mouse Pattern กรุณาเลือกปุ่มอื่น".into());
         }
         #[cfg(windows)] {
             let patterns = self.patterns.lock().map_err(|e|e.to_string())?;
             if patterns.as_ref().is_some_and(|listener| listener.bindings.iter().any(|item|
-                item.shortcut.key == shortcut.key || item.pattern.keys.contains(&(shortcut.key as u8)))) {
+                item.shortcut.conflicts(shortcut) || shortcut.reserved_codes().iter().any(|k| item.pattern.keys.contains(k)))) {
                 return Err("ปุ่มลัด Auto Clicker ซ้ำกับ Keyboard Pattern กรุณาเลือกปุ่มอื่น".into());
             }
         }
@@ -227,6 +269,7 @@ impl MacroHotkeys {
     fn validate_macro_against_patterns(&self, keys: MacroShortcutKeys) -> Result<(), String> {
         let slot = self.patterns.lock().map_err(|e| e.to_string())?;
         if let Some(listener) = slot.as_ref() {
+            if listener.bindings.iter().any(|binding| keys.values().iter().any(|key| key.conflicts(binding.shortcut))) { return Err("ปุ่มลัด Pattern ซ้ำกับ Mouse Pattern".into()); }
             validate_pattern_bindings(&listener.bindings, &keys.as_bytes())?;
         }
         Ok(())
@@ -257,43 +300,21 @@ impl MacroHotkeys {
 }
 #[cfg(windows)]
 pub(crate) fn start_shortcut_listener<F: FnMut(usize) + Send + 'static>(keys: Vec<Shortcut>, mut callback: F) -> Result<(u32, std::thread::JoinHandle<()>), String> {
-    use windows_sys::Win32::{System::Threading::GetCurrentThreadId, UI::{
-        Input::KeyboardAndMouse::{RegisterHotKey, UnregisterHotKey, MOD_NOREPEAT},
-        WindowsAndMessaging::{GetMessageW, PeekMessageW, MSG, PM_NOREMOVE, WM_HOTKEY},
-    }};
+    use windows_sys::Win32::{System::Threading::GetCurrentThreadId, UI::WindowsAndMessaging::{GetMessageW, PeekMessageW, MSG, PM_NOREMOVE, WM_HOTKEY}};
     use self::mouse_hook::{MouseHook, MOUSE_SHORTCUT_MESSAGE};
     let (tx, rx) = std::sync::mpsc::sync_channel(1);
     let handle = std::thread::spawn(move || unsafe {
-        // A thread message queue must exist before a mouse hook posts its first event.
         let mut msg = MSG::default();
         PeekMessageW(&mut msg, std::ptr::null_mut(), 0, 0, PM_NOREMOVE);
-        let mut registered = Vec::new();
-        for (index, key) in keys.iter().enumerate() {
-            if key.is_mouse() { continue; }
-            let id = (index + 1) as i32;
-            if RegisterHotKey(std::ptr::null_mut(), id, MOD_NOREPEAT | key.modifiers, key.key) == 0 {
-                for id in registered { UnregisterHotKey(std::ptr::null_mut(), id); }
-                let _ = tx.send(Err(format!("ปุ่มลัดหมายเลข {} ถูกใช้โดยโปรแกรมอื่น หรือ Windows ไม่อนุญาต", index + 1)));
-                return;
-            }
-            registered.push(id);
-        }
-        let _mouse_hook = match MouseHook::install(&keys) {
-            Ok(hook) => hook,
-            Err(error) => {
-                for id in registered { UnregisterHotKey(std::ptr::null_mut(), id); }
-                let _ = tx.send(Err(error));
-                return;
-            }
-        };
+        let _hook = match MouseHook::install(&keys) { Ok(hook) => hook, Err(error) => { let _ = tx.send(Err(error)); return; } };
+        let keyboard_filter:Vec<_>=keys.iter().filter_map(|key|key.hid.filter(|button|button.is_raw_keyboard())).collect();
+        let subscription = if keys.iter().any(|key|key.hid.is_some()) {match raw_hid::subscribe(Some(GetCurrentThreadId()),!keyboard_filter.is_empty(),Some(keyboard_filter)) {Ok(value)=>Some(value),Err(error)=>{let _=tx.send(Err(error));return;}}} else {None};
         if tx.send(Ok(GetCurrentThreadId())).is_ok() {
             while GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) > 0 {
-                if (msg.message == WM_HOTKEY || msg.message == MOUSE_SHORTCUT_MESSAGE) && (1..=keys.len()).contains(&msg.wParam) {
-                    callback(msg.wParam - 1);
-                }
+                if msg.message==raw_hid::HID_EVENT_MESSAGE {if let Some(subscription)=&subscription {while let Ok(event)=subscription.receiver.try_recv(){mouse_hook::handle_hid(event);}}continue;}
+                if !shortcut_capture::capture_active() && (msg.message == WM_HOTKEY || msg.message == MOUSE_SHORTCUT_MESSAGE) && (1..=keys.len()).contains(&msg.wParam) { callback(msg.wParam - 1); }
             }
         }
-        for id in registered { UnregisterHotKey(std::ptr::null_mut(), id); }
     });
     let id = rx.recv_timeout(std::time::Duration::from_secs(3)).map_err(|e| e.to_string())??;
     Ok((id, handle))
@@ -309,13 +330,16 @@ fn start_pattern_listener(bindings: Vec<PatternBinding>, repeats: u32, delay_ms:
         let item = &bindings[index];
         if automation.status().mode == "idle" {
             let key = item.shortcut;
-            let mut trigger = vec![key.key as i32];
-            if key.modifiers & 1 != 0 { trigger.push(18); }
-            if key.modifiers & 2 != 0 { trigger.push(17); }
-            if key.modifiers & 4 != 0 { trigger.push(16); }
+            let trigger = key.codes().into_iter().filter(|key| *key < 256).map(i32::from).collect();
             if let Err(error) = automation.start_patterns_shortcut(std::slice::from_ref(&item.pattern), repeats, delay_ms, trigger) { automation.set_error(Some(error)); }
         }
     })
+}
+fn validate_bindings_against_active(bindings:&[PatternBinding], state:&MacroHotkeys, clicker:&crate::clicker_hotkey::ClickerHotkey)->Result<(),String>{
+    let mut active=state.active_keys()?.map(|keys|keys.values().to_vec()).unwrap_or_default();
+    if let Some(settings)=clicker.active_settings()? { active.push(settings.shortcut()); }
+    if bindings.iter().any(|binding|active.iter().any(|key|key.conflicts(binding.shortcut))) { return Err("ปุ่มลัด Pattern ซ้ำกับปุ่มลัดเครื่องมืออื่น".into()); }
+    Ok(())
 }
 #[tauri::command]
 pub fn enable_pattern_shortcuts(
@@ -325,8 +349,9 @@ pub fn enable_pattern_shortcuts(
 ) -> Result<(), String> {
     let _shared_guard = state.lock_shortcut_config()?;
     let mut reserved = state.active_keys()?.map(|keys| keys.as_bytes().to_vec()).unwrap_or_default();
-    if let Some(settings) = clicker.active_settings()? { reserved.push(settings.shortcut().key as u8); }
+    if let Some(settings) = clicker.active_settings()? { reserved.extend(settings.shortcut().reserved_codes()); }
     validate_pattern_bindings(&bindings, &reserved)?;
+    validate_bindings_against_active(&bindings, &state, &clicker)?;
     if automation.status().mode != "idle" { return Err("กรุณาหยุดการทำงานก่อนตั้งปุ่มลัด".into()); }
     #[cfg(windows)]
     {
@@ -334,7 +359,7 @@ pub fn enable_pattern_shortcuts(
         if slot.is_some() { return Err("กรุณาปิดปุ่มลัด Pattern ก่อนเปลี่ยน".into()); }
         let mut reserved = state.pattern_reserved.lock().map_err(|e| e.to_string())?;
         let (id,handle) = start_pattern_listener(bindings.clone(), 1, 0, Arc::clone(&automation))?;
-        *reserved = bindings.iter().map(|b| b.shortcut.key as u8).collect();
+        *reserved = bindings.iter().flat_map(|b| b.shortcut.reserved_codes()).collect();
         *slot = Some(PatternListener {id,bindings,handle});
         Ok(())
     }
@@ -356,12 +381,12 @@ pub fn configure_pattern_shortcuts(bindings:Vec<PatternBinding>,repeats:Option<u
       let _macro_guard=state.configure_lock.lock().map_err(|e|e.to_string())?;
       let _guard=state.pattern_configure_lock.lock().map_err(|e|e.to_string())?;
       let mut reserved=state.active_keys()?.map(|keys|keys.as_bytes().to_vec()).unwrap_or_default();reserved.extend(keyboard.active_keys()?);
-      if let Some(settings)=clicker.active_settings()? { reserved.push(settings.shortcut().key as u8); }
-      if !bindings.is_empty(){validate_pattern_bindings(&bindings,&reserved)?;}
+      if let Some(settings)=clicker.active_settings()? { reserved.extend(settings.shortcut().reserved_codes()); }
+      if !bindings.is_empty(){validate_pattern_bindings(&bindings,&reserved)?;validate_bindings_against_active(&bindings,&state,&clicker)?;}
       state.disable_patterns_inner()?;
       if bindings.is_empty(){return Ok(())}
       match start_pattern_listener(bindings.clone(),repeats,delay_ms,Arc::clone(&automation)){
-       Ok((id,handle))=>{*state.pattern_reserved.lock().map_err(|e|e.to_string())?=bindings.iter().map(|b|b.shortcut.key as u8).collect();*state.patterns.lock().map_err(|e|e.to_string())?=Some(PatternListener{id,bindings,handle});Ok(())},
+       Ok((id,handle))=>{*state.pattern_reserved.lock().map_err(|e|e.to_string())?=bindings.iter().flat_map(|b|b.shortcut.reserved_codes()).collect();*state.patterns.lock().map_err(|e|e.to_string())?=Some(PatternListener{id,bindings,handle});Ok(())},
        Err(error)=>Err(error)
       }
     }
@@ -369,7 +394,7 @@ pub fn configure_pattern_shortcuts(bindings:Vec<PatternBinding>,repeats:Option<u
 }
 fn exclude_mouse_shortcuts(options: &mut RecordingOptions, keys: MacroShortcutKeys) {
     for key in keys.values() {
-        match key.key { 1 => options.mouse_left = false, 2 => options.mouse_right = false, 4 => options.mouse_middle = false, _ => {} }
+        for code in key.codes() { match code { 1 => options.mouse_left = false, 2 => options.mouse_right = false, 4 => options.mouse_middle = false, _ => {} } }
     }
 }
 fn dispatch_macro_hotkey(
@@ -426,7 +451,7 @@ pub fn enable_macro_hotkeys(
     keys.validate()?;
     params.validate()?;
     let _shared_guard=state.lock_shortcut_config()?;
-    if clicker.active_settings()?.is_some_and(|v| keys.values().iter().any(|key| key.key == v.shortcut().key)) { return Err("ปุ่มลัด Mouse Pattern ซ้ำกับ Auto Clicker กรุณาเลือกปุ่มอื่น".into()); }
+    if clicker.active_settings()?.is_some_and(|v| keys.values().iter().any(|key| key.conflicts(v.shortcut()))) { return Err("ปุ่มลัด Mouse Pattern ซ้ำกับ Auto Clicker กรุณาเลือกปุ่มอื่น".into()); }
     state.validate_macro_against_patterns(keys)?;
     if automation.status().mode != "idle" {
         return Err("กรุณาหยุดการทำงานก่อนตั้งปุ่มลัด".into());
