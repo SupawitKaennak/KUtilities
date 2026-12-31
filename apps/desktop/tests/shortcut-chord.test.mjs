@@ -19,7 +19,7 @@ test("selected shortcut options are disabled in other dropdowns",async()=>{
   assert.equal((html.match(/<select /g)||[]).length,3);
   assert.equal((html.match(/value="17" disabled=""/g)||[]).length,2);
   assert.equal((html.match(/value="5" disabled=""/g)||[]).length,2);
-  assert.ok(html.includes("Mouse X1 (Back)"));assert.ok(html.includes("ตรวจจับ Raw HID / Keyboard")||html.includes("Detect Raw HID / Keyboard"));
+  assert.ok(html.includes("Mouse X1 (Back)"));assert.ok(html.includes("ตรวจจับ HID เมาส์ / คีย์บอร์ด")||html.includes("Detect HID Mouse / Keyboard"));
  }finally{await server.close();globalThis.document=oldDocument;globalThis.localStorage=oldStorage}
 });
 

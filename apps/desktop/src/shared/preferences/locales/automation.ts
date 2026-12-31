@@ -148,7 +148,7 @@ export const translations: Record<string, string> = {
   "เลือกปุ่มลัดสำหรับชุดนี้": "Choose shortcut for this pattern",
   "ไม่ใช้ปุ่มลัด": "No shortcut",
   "ตรวจจับปุ่ม": "Detect input",
-  "ตรวจจับ Raw HID / Keyboard": "Detect Raw HID / Keyboard",
+  "ตรวจจับ HID เมาส์ / คีย์บอร์ด": "Detect HID Mouse / Keyboard",
   "กดแล้วปล่อยปุ่มบนคีย์บอร์ดหรือ Raw HID": "Press and release a keyboard or Raw HID button",
   "ตรวจสอบปุ่มลัด": "Review shortcut",
   "กดปุ่มที่ต้องการพร้อมกัน": "Press the desired keys together",
