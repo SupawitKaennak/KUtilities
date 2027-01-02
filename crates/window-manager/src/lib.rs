@@ -1,4 +1,6 @@
 use serde::{Deserialize, Serialize};
+pub mod workspace;
+pub mod layout_settings;
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Window {
     pub handle: u64,

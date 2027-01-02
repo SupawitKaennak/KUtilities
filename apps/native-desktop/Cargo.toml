@@ -1,0 +1,33 @@
+[package]
+name = "kutilities-native"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+iced = { version = "=0.14.0", default-features = false, features = ["tiny-skia", "svg", "image-without-codecs", "canvas", "tokio", "advanced-shaping"] }
+iced_runtime = "=0.14.0"
+iced_tiny_skia = { version = "=0.14.1", default-features = false }
+kutilities-clipboard = { path = "../../crates/clipboard" }
+kutilities-launcher = { path = "../../crates/launcher" }
+kutilities-platform-windows = { path = "../../crates/platform-windows" }
+kutilities-automation = { path = "../../crates/automation" }
+
+kutilities-ai-assistant = { path = "../../crates/ai-assistant" }
+kutilities-ocr = { path = "../../crates/ocr" }
+kutilities-screen-capture = { path = "../../crates/screen-capture" }
+kutilities-window-manager = { path = "../../crates/window-manager" }
+kutilities-media-converter = { path = "../../crates/media-converter" }
+kutilities-file-tools = { path = "../../crates/file-tools" }
+kutilities-system-monitor = { path = "../../crates/system-monitor" }
+kutilities-network-tools = { path = "../../crates/network-tools" }
+tokio = { version = "1", features = ["rt"] }
+
+[build-dependencies]
+embed-resource = "=3.0.12"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_System_DataExchange", "Win32_System_Threading", "Win32_System_LibraryLoader", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Gdi", "Win32_UI_HiDpi"] }
+tray-icon = { version = "=0.27.0", default-features = false, features = ["muda-common-controls-v6"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
+rfd = { version = "=0.18.0", default-features = false }

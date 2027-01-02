@@ -62,3 +62,16 @@ pub fn recognize_png(png: Vec<u8>, language: &str) -> Result<String, String> {
 }
 
 pub mod paddle;
+
+pub mod translation;
+
+pub mod models;
+
+/// Render translated text at its recognized position.
+pub mod render;
+
+/// Build the monochrome text-region mask used by image inpainting engines.
+pub mod inpaint_mask;
+
+/// Run the optional locally installed SDXL inpainting engine.
+pub mod sdxl;

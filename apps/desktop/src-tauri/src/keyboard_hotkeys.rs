@@ -1,6 +1,6 @@
 use crate::macro_hotkeys::{MacroHotkeys,Shortcut};
 use kutilities_automation::{Automation,KeyPattern};
-use serde::{Deserialize,Serialize};
+use serde::Deserialize;
 use std::sync::{Arc,Mutex};
 
 #[derive(Clone,Deserialize)]
@@ -80,39 +80,17 @@ pub fn configure_keyboard_hotkeys(settings:KeyboardSettings,state:tauri::State<'
  #[cfg(not(windows))]{let _=state;Err("Windows only".into())}
 }
 
-#[derive(Clone,Serialize,Deserialize)]
-pub struct SavedPattern{#[serde(flatten)] pattern:KeyPattern,shortcut:Option<Shortcut>,#[serde(default)] name:String,#[serde(default)] icon:Option<String>}
-#[derive(Serialize,Deserialize)]
-struct KeyboardFile{version:u8,patterns:Vec<SavedPattern>}
-fn validate_file(file:&KeyboardFile)->Result<(),String>{
- if file.version!=1||file.patterns.is_empty()||file.patterns.len()>100{return Err("ไฟล์ Keyboard Pattern ไม่ถูกต้อง".into())}
- let patterns:Vec<_>=file.patterns.iter().map(|v|v.pattern.clone()).collect();Automation::validate_key_patterns(&patterns)?;
- if file.patterns.iter().any(|v|v.shortcut.is_some_and(|s|!s.valid())){return Err("ปุ่มลัดในไฟล์ไม่ถูกต้อง".into())}
- if file.patterns.iter().filter_map(|p|p.icon.as_ref()).map(String::len).sum::<usize>()>1_500_000{return Err("พื้นที่เก็บไอคอนเต็ม กรุณาลบไอคอนบางชุด".into())}
- for item in &file.patterns {if item.name.chars().count()>80{return Err("ชื่อ Pattern ยาวเกิน 80 ตัวอักษร".into())}if let Some(icon)=&item.icon{validate_icon(icon)?}}
- Ok(())
-}
-fn validate_icon(icon:&str)->Result<(),String>{
- use base64::Engine;
- let invalid=||"รูปไอคอน Pattern ไม่ถูกต้องหรือใหญ่เกินไป".to_string();
- if icon.len()>32768{return Err(invalid())}
- let encoded=icon.strip_prefix("data:image/png;base64,").ok_or_else(invalid)?;
- let bytes=base64::engine::general_purpose::STANDARD.decode(encoded).map_err(|_|invalid())?;
- let dimensions=image::ImageReader::with_format(std::io::Cursor::new(&bytes),image::ImageFormat::Png).into_dimensions().map_err(|_|invalid())?;
- if dimensions.0==0||dimensions.1==0||dimensions.0>64||dimensions.1>64{return Err(invalid())}
- image::load_from_memory_with_format(&bytes,image::ImageFormat::Png).map_err(|_|invalid())?;
- Ok(())
+pub use kutilities_automation::pattern_file::SavedPattern;
+#[cfg(test)]
+use kutilities_automation::pattern_file::{KeyboardFile, validate_file, validate_icon};
+
+#[tauri::command]
+pub fn save_keyboard_patterns(path: String, patterns: Vec<SavedPattern>) -> Result<(), String> {
+    kutilities_automation::pattern_file::save_keyboard_patterns(path, patterns)
 }
 #[tauri::command]
-pub fn save_keyboard_patterns(path:String,patterns:Vec<SavedPattern>)->Result<(),String>{
- use std::io::Write;let file=KeyboardFile{version:1,patterns};validate_file(&file)?;let path=std::path::Path::new(&path);if !path.extension().is_some_and(|v|v.eq_ignore_ascii_case("json")){return Err("Use a .json filename".into())}
- let data=serde_json::to_vec(&file).map_err(|e|e.to_string())?;if data.len()>4*1024*1024{return Err("File is too large".into())}let mut out=std::fs::OpenOptions::new().write(true).create_new(true).open(path).map_err(|e|e.to_string())?;out.write_all(&data).map_err(|e|e.to_string())
-}
-#[tauri::command]
-pub fn load_keyboard_patterns(path:String)->Result<Vec<SavedPattern>,String>{
- let path=std::path::Path::new(&path);if !path.extension().is_some_and(|v|v.eq_ignore_ascii_case("json")){return Err("Select a .json file".into())}if path.metadata().map_err(|e|e.to_string())?.len()>4*1024*1024{return Err("File is too large".into())}
- let bytes=std::fs::read(path).map_err(|e|e.to_string())?;if let Ok(file)=serde_json::from_slice::<KeyboardFile>(&bytes){validate_file(&file)?;return Ok(file.patterns)}
- let patterns=Automation::patterns_from_legacy_json(&bytes)?;Ok(patterns.into_iter().map(|pattern|SavedPattern{pattern,shortcut:None,name:String::new(),icon:None}).collect())
+pub fn load_keyboard_patterns(path: String) -> Result<Vec<SavedPattern>, String> {
+    kutilities_automation::pattern_file::load_keyboard_patterns(path)
 }
 #[cfg(test)]
 mod tests{

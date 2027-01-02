@@ -10,7 +10,9 @@ use std::sync::{
 use std::time::{Duration, Instant};
 
 mod model;
+pub mod pattern_file;
 mod platform;
+pub mod shortcuts;
 
 use model::{
     Event, EventKind, MAX_CAPTURE_EVENTS, capture_changes, finish_held_events, pattern_events,

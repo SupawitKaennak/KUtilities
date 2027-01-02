@@ -54,7 +54,7 @@ jobs:
         shell: pwsh
         run: |
           $env:PATH = "${{ github.workspace }}\target\debug;$env:PATH"
-          cargo test --workspace --locked -- --skip utilities::credentials::tests::credential_round_trip_and_removal
+          cargo test --workspace --locked -- --skip credential_round_trip_and_removal
       - name: Check Windows dependency license metadata
         run: python scripts/check-third-party-inventory.py --windows-release
       - name: Build Windows application

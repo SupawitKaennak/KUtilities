@@ -7,7 +7,9 @@ fn exe() -> Result<PathBuf, String> {
     kutilities_core::find_executable("ollama.exe", &extras)
         .ok_or("Ollama not found; install it and a local model".into())
 }
-pub fn installed() -> bool { exe().is_ok() }
+pub fn installed() -> bool {
+    exe().is_ok()
+}
 fn local_command() -> Result<std::process::Command, String> {
     let mut cmd = kutilities_core::command(&exe()?);
     cmd.env("OLLAMA_HOST", "127.0.0.1:11434")
@@ -73,9 +75,9 @@ impl ServerJob {
     fn attach(child: &std::process::Child) -> Result<Self, String> {
         use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
         use windows_sys::Win32::System::JobObjects::{
-            AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
-            SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
-            JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+            AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+            JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
+            SetInformationJobObject,
         };
         let raw = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
         if raw.is_null() {
@@ -158,7 +160,12 @@ fn online() -> bool {
 impl LocalServer {
     pub fn managed(&self) -> bool {
         let mut child = self.child.lock().unwrap_or_else(|e| e.into_inner());
-        if child.as_mut().is_some_and(|p| matches!(p.try_wait(), Ok(Some(_)))) { child.take(); }
+        if child
+            .as_mut()
+            .is_some_and(|p| matches!(p.try_wait(), Ok(Some(_))))
+        {
+            child.take();
+        }
         child.is_some()
     }
     pub fn status(&self) -> ServerStatus {
@@ -252,7 +259,7 @@ mod lifecycle_tests {
         use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
         use windows_sys::Win32::{
             Foundation::{WAIT_OBJECT_0, WAIT_TIMEOUT},
-            System::Threading::{OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE},
+            System::Threading::{OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject},
         };
         let script = r#"$ErrorActionPreference='Stop'; $p=Start-Process -FilePath powershell.exe -ArgumentList '-NoProfile','-Command','Start-Sleep -Seconds 30' -PassThru -WindowStyle Hidden; [Console]::Out.WriteLine($p.Id); [Console]::Out.Flush(); Start-Sleep -Seconds 30"#;
         let child = kutilities_core::command(std::path::Path::new("powershell.exe"))
@@ -300,3 +307,12 @@ mod lifecycle_tests {
         server.stop_if_managed().unwrap();
     }
 }
+
+pub mod catalog;
+mod async_http;
+pub mod local_chat;
+/// Shared HTTPS providers, model catalog and OS credential storage.
+pub mod cloud;
+pub mod credentials;
+
+pub mod ocr_translation;

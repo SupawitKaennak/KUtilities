@@ -1,4 +1,5 @@
 pub mod boost;
+pub mod process_icon;
 mod disk_performance;
 mod gpu_engines;
 use serde::Serialize;
@@ -348,3 +349,6 @@ pub fn performance_snapshot() -> PerformanceSnapshot {
     }
 }
 pub mod memory_cleanup;
+
+/// Narrow, explicitly requested elevation for memory-list operations.
+pub mod memory_elevation;

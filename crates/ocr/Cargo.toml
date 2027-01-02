@@ -5,7 +5,14 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+cosmic-text = "=0.15.0"
 image = "0.25"
 kutilities-core = { path = "../core" }
 paddleocr_rs_onnx = "0.2.8"
 serde.workspace = true
+serde_json = "1"
+sha2 = "0.11.3"
+reqwest = { version = "0.13.5", default-features = false, features = ["blocking", "native-tls"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem", "Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading"] }

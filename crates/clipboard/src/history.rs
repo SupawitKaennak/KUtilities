@@ -180,12 +180,13 @@ pub fn set_category(path: &Path, id: i64, category: &str) -> Result<(), String> 
     if !["general", "work", "personal"].contains(&category) {
         return Err("Unknown category".into());
     }
-    db(path)?
+    let changed = db(path)?
         .execute(
             "UPDATE entries SET category=?1 WHERE id=?2",
             params![category, id],
         )
         .map_err(|e| e.to_string())?;
+    if changed == 0 { return Err("Clipboard item not found".into()); }
     Ok(())
 }
 pub fn set_pinned(path:&Path,id:i64,pinned:bool)->Result<(),String>{
@@ -213,6 +214,13 @@ pub fn clear(path: &Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn category_change_rejects_missing_entries() {
+        let path = temporary_db("missing-category");
+        assert!(set_category(&path, 123, "work").is_err());
+        assert!(set_category(&path, 123, "invalid").is_err());
+        std::fs::remove_file(path).unwrap();
+    }
     #[test]
     fn image_entries_keep_dimensions_and_category() {
         let p = std::env::temp_dir().join(format!(

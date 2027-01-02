@@ -1,18 +1,30 @@
 use serde::Serialize;
-use std::path::{Path, PathBuf};
-#[derive(Serialize)]
+use std::{
+    path::{Path, PathBuf},
+    sync::atomic::{AtomicBool, Ordering},
+};
+#[derive(Clone, Debug, Serialize)]
 pub struct SearchHit {
     pub path: String,
     pub directory: bool,
 }
-#[derive(Serialize)]
+#[derive(Clone, Debug, Serialize)]
 pub struct SearchResult {
     pub hits: Vec<SearchHit>,
     pub scanned: u64,
     pub limited: bool,
     pub skipped: u64,
+    pub cancelled: bool,
 }
 pub fn find(root: &str, query: &str) -> Result<SearchResult, String> {
+    find_cancellable(root, query, &AtomicBool::new(false))
+}
+/// Search in the background; cancellation is checked between filesystem entries.
+pub fn find_cancellable(
+    root: &str,
+    query: &str,
+    cancel: &AtomicBool,
+) -> Result<SearchResult, String> {
     let root = Path::new(root);
     if !root.is_dir() {
         return Err("Select an existing folder".into());
@@ -21,14 +33,22 @@ pub fn find(root: &str, query: &str) -> Result<SearchResult, String> {
     if needle.is_empty() {
         return Err("Enter a filename to search".into());
     }
+    if needle.len() > 1024 {
+        return Err("Search query is too long".into());
+    }
     let mut result = SearchResult {
         hits: Vec::new(),
         scanned: 0,
         limited: false,
         skipped: 0,
+        cancelled: false,
     };
     let mut stack = vec![PathBuf::from(root)];
     while let Some(dir) = stack.pop() {
+        if cancel.load(Ordering::Acquire) {
+            result.cancelled = true;
+            return Ok(result);
+        }
         let entries = match std::fs::read_dir(dir) {
             Ok(v) => v,
             Err(_) => {
@@ -37,6 +57,10 @@ pub fn find(root: &str, query: &str) -> Result<SearchResult, String> {
             }
         };
         for entry in entries {
+            if cancel.load(Ordering::Acquire) {
+                result.cancelled = true;
+                return Ok(result);
+            }
             if result.scanned >= 100_000 || result.hits.len() >= 100 {
                 result.limited = true;
                 return Ok(result);
@@ -91,6 +115,15 @@ pub fn find(root: &str, query: &str) -> Result<SearchResult, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn cancelled_search_does_not_scan_a_directory() {
+        let root = std::env::temp_dir();
+        let cancel = AtomicBool::new(true);
+        let result = find_cancellable(root.to_str().unwrap(), "example", &cancel).unwrap();
+        assert!(result.cancelled);
+        assert_eq!(result.scanned, 0);
+        assert!(result.hits.is_empty());
+    }
     #[test]
     fn finds_nested_names_and_rejects_empty_query() {
         let root = std::env::temp_dir().join(format!(

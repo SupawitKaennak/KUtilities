@@ -35,3 +35,8 @@ pub mod search;
 pub mod cleanup;
 
 pub mod temp_clean;
+
+mod windows_drive;
+pub mod windows_cleanup;
+pub mod winfr;
+pub mod recycle;

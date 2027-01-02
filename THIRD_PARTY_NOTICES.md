@@ -5,9 +5,11 @@ KUtilities includes or can download the components below. Their authors retain t
 | Component | Author / source | License or terms |
 | --- | --- | --- |
 | Tauri, Rust `windows` / `windows-sys`, Serde, image, Rayon, arboard | [Tauri](https://github.com/tauri-apps/tauri), [Rust project and respective contributors](https://crates.io/) | MIT OR Apache-2.0, subject to each package's published terms |
+| Iced (native desktop preview), tiny-skia, winit | [Iced contributors](https://github.com/iced-rs/iced), [tiny-skia contributors](https://github.com/linebender/tiny-skia), [winit contributors](https://github.com/rust-windowing/winit) | MIT; winit: Apache-2.0 OR MIT |
+| rfd native file dialogs | [rfd contributors](https://github.com/PolyMeilex/rfd) | MIT |
 | Tokio | [Tokio contributors](https://github.com/tokio-rs/tokio) | MIT |
 | React, Vite, Tailwind CSS | [React](https://github.com/facebook/react), [Vite](https://github.com/vitejs/vite), [Tailwind CSS](https://github.com/tailwindlabs/tailwindcss) | MIT |
-| lucide-react | [Lucide contributors](https://github.com/lucide-icons/lucide) | ISC |
+| lucide-react and native SVG icons derived from Lucide | [Lucide contributors](https://github.com/lucide-icons/lucide) | ISC |
 | TypeScript | [Microsoft](https://github.com/microsoft/TypeScript) | Apache-2.0 |
 | SQLite | [SQLite authors](https://sqlite.org/copyright.html) | Public domain; see the source for details |
 | PaddleOCR PP-OCRv5 detection, multilingual and Thai ONNX models and dictionaries | [PaddlePaddle / PaddleOCR authors](https://github.com/PaddlePaddle/PaddleOCR), [detector](https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_det_onnx), [recognizer](https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_rec_onnx), [Thai recognizer](https://huggingface.co/PaddlePaddle/th_PP-OCRv5_mobile_rec_onnx) | Apache-2.0 |

@@ -2,69 +2,15 @@ use kutilities_automation::{Automation, KeyPattern, RecordingOptions};
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, Mutex};
 
-mod mouse_hook;
-pub(crate) mod raw_hid;
+#[cfg(test)]
+use kutilities_automation::shortcuts::mouse_hook;
+pub(crate) use kutilities_automation::shortcuts::raw_hid;
 pub(crate) mod shortcut_capture;
 pub(crate) use shortcut_capture::ShortcutCapture;
+pub use kutilities_automation::shortcuts::{ChordKeys, Shortcut};
+#[cfg(windows)]
+pub(crate) use kutilities_automation::shortcuts::start_shortcut_listener;
 
-#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
-pub struct Shortcut {
-    pub key: u32,
-    pub modifiers: u32,
-    #[serde(default, skip_serializing_if = "ChordKeys::is_empty")]
-    pub keys: ChordKeys,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub hid: Option<raw_hid::HidButton>,
-}
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct ChordKeys([u64; 5]);
-impl ChordKeys {
-    fn is_empty(&self) -> bool { self.0 == [0; 5] }
-    fn contains(&self, key: u32) -> bool { key < 258 && (self.0[key as usize / 64] & (1 << (key % 64))) != 0 }
-    fn insert(&mut self, key: u32) -> bool { if key == 0 || key >= 258 || self.contains(key) { return false; } self.0[key as usize / 64] |= 1 << (key % 64); true }
-    fn values(self) -> Vec<u16> { (1..=257).filter(|&k| self.contains(k)).map(|k| k as u16).collect() }
-}
-impl Serialize for ChordKeys {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> { self.values().serialize(serializer) }
-}
-impl<'de> Deserialize<'de> for ChordKeys {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let values = Vec::<u32>::deserialize(deserializer)?;
-        let mut keys = Self::default();
-        for value in values { if !keys.insert(value) { return Err(serde::de::Error::custom("duplicate or invalid shortcut key")); } }
-        Ok(keys)
-    }
-}
-impl Shortcut {
-    pub(crate) fn is_mouse(self) -> bool { self.codes().iter().any(|k| matches!(k, 1 | 2 | 4 | 5 | 6 | 256 | 257)) }
-    pub(crate) fn codes(self) -> Vec<u16> {
-        if !self.keys.is_empty() { return self.keys.values(); }
-        let mut keys = Vec::new();
-        if self.modifiers & 2 != 0 { keys.push(17); }
-        if self.modifiers & 4 != 0 { keys.push(16); }
-        if self.modifiers & 1 != 0 { keys.push(18); }
-        if self.key > 0 && self.key < 258 { keys.push(self.key as u16); }
-        keys.sort_unstable(); keys.dedup(); keys
-    }
-    pub(crate) fn reserved_codes(self) -> Vec<u8> { self.codes().into_iter().filter(|k| *k < 256 && !matches!(*k, 16..=18 | 160..=165)).map(|k| k as u8).collect() }
-    pub(crate) fn conflicts(self, other: Self) -> bool {
-        let a = self.codes(); let b = other.codes();
-        fn family(key:u16)->u16 { match key {160|161=>16,162|163=>17,164|165=>18,_=>key} }
-        fn same(a:u16,b:u16)->bool { a==b || (family(a)==family(b) && (matches!(a,16..=18)||matches!(b,16..=18))) }
-        let raw_vs_generic=|raw:Self,generic:Self| raw.hid.filter(|h|h.is_raw_keyboard()).and_then(|h|h.virtual_key).is_some_and(|vk|generic.hid.is_none_or(|h|!h.is_raw_keyboard()) && generic.codes().iter().any(|k|same(vk,*k)));
-        self.hid.is_some_and(|button|other.hid==Some(button)) || raw_vs_generic(self,other) || raw_vs_generic(other,self) || (!a.is_empty() && !b.is_empty() && (a.iter().all(|x|b.iter().any(|y|same(*x,*y))) || b.iter().all(|x|a.iter().any(|y|same(*x,*y))) || a.iter().any(|x| !matches!(family(*x),16..=18) && b.contains(x))))
-    }
-    pub(crate) fn valid(self) -> bool {
-        if self.hid.is_some_and(|v|v.usage==0) {return false;}
-        if !self.keys.is_empty() || self.hid.is_some() { let codes = self.codes(); return self.modifiers & !7 == 0 && !codes.contains(&7) && !(codes.contains(&256) && codes.contains(&257)); }
-        self.modifiers & !7 == 0 && (self.is_mouse() || self.valid_keyboard())
-    }
-    pub(crate) fn valid_keyboard(self) -> bool {
-        let standalone = matches!(self.key, 33..=40 | 45..=46 | 96..=107 | 109..=122 | 124..=135);
-        let with_modifier = matches!(self.key, 8 | 9 | 13 | 27 | 32 | 48..=57 | 65..=90 | 186..=192 | 219..=222);
-        self.modifiers & !7 == 0 && (standalone || (with_modifier && self.modifiers != 0))
-    }
-}
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub struct MacroShortcutKeys {
     pub record: Shortcut,
@@ -297,27 +243,6 @@ impl MacroHotkeys {
         }
         Ok(())
     }
-}
-#[cfg(windows)]
-pub(crate) fn start_shortcut_listener<F: FnMut(usize) + Send + 'static>(keys: Vec<Shortcut>, mut callback: F) -> Result<(u32, std::thread::JoinHandle<()>), String> {
-    use windows_sys::Win32::{System::Threading::GetCurrentThreadId, UI::WindowsAndMessaging::{GetMessageW, PeekMessageW, MSG, PM_NOREMOVE, WM_HOTKEY}};
-    use self::mouse_hook::{MouseHook, MOUSE_SHORTCUT_MESSAGE};
-    let (tx, rx) = std::sync::mpsc::sync_channel(1);
-    let handle = std::thread::spawn(move || unsafe {
-        let mut msg = MSG::default();
-        PeekMessageW(&mut msg, std::ptr::null_mut(), 0, 0, PM_NOREMOVE);
-        let _hook = match MouseHook::install(&keys) { Ok(hook) => hook, Err(error) => { let _ = tx.send(Err(error)); return; } };
-        let keyboard_filter:Vec<_>=keys.iter().filter_map(|key|key.hid.filter(|button|button.is_raw_keyboard())).collect();
-        let subscription = if keys.iter().any(|key|key.hid.is_some()) {match raw_hid::subscribe(Some(GetCurrentThreadId()),!keyboard_filter.is_empty(),Some(keyboard_filter)) {Ok(value)=>Some(value),Err(error)=>{let _=tx.send(Err(error));return;}}} else {None};
-        if tx.send(Ok(GetCurrentThreadId())).is_ok() {
-            while GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) > 0 {
-                if msg.message==raw_hid::HID_EVENT_MESSAGE {if let Some(subscription)=&subscription {while let Ok(event)=subscription.receiver.try_recv(){mouse_hook::handle_hid(event);}}continue;}
-                if !shortcut_capture::capture_active() && (msg.message == WM_HOTKEY || msg.message == MOUSE_SHORTCUT_MESSAGE) && (1..=keys.len()).contains(&msg.wParam) { callback(msg.wParam - 1); }
-            }
-        }
-    });
-    let id = rx.recv_timeout(std::time::Duration::from_secs(3)).map_err(|e| e.to_string())??;
-    Ok((id, handle))
 }
 #[cfg(windows)]
 fn start_listener<F: FnMut(usize) + Send + 'static>(keys: [Shortcut; 2], callback: F) -> Result<(u32, std::thread::JoinHandle<()>), String> {

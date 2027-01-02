@@ -1,5 +1,6 @@
 use std::net::{TcpStream, ToSocketAddrs};
 use std::time::Duration;
+pub mod firewall;
 fn validate(host: &str) -> Result<(), String> {
     if host.is_empty()
         || host.len() > 253
